@@ -14,7 +14,7 @@ const C = {
 // ---------------------------------------------------------------- state
 const S = {
   lines: true, conNames: true, starNames: true, horizon: true, meteors: true, camera: true,
-  milkyWay: true, dsos: true, mountains: true, art: true,
+  milkyWay: true, dsos: true, mountains: true, art: true, artLevel: 0.25,
   limitMag: 5.5, cameraFov: 63, timeOffsetH: 0, manualFov: 70,
   mode: 'manual',              // 'sensor' | 'manual'
   manualAz: 180, manualAlt: 35,
@@ -132,7 +132,7 @@ function targetTitle(t) {
 // ---------------------------------------------------------------- orientation
 // Device frame (W3C): x right, y up the screen, z out of the screen. Back camera looks along −z.
 // W3C deviceorientation: v_earth = Rz(α)·Rx(β)·Ry(γ)·v_device, earth = (east, north, up).
-const O = { R: null, absolute: false, compassOffset: null, compassAccuracy: null, lastCompass: null };
+const O = { badCount: 0, Rs: null, lastT: 0, R: null, absolute: false, compassOffset: null, compassAccuracy: null, lastCompass: null };
 
 function deviceToEarth(alpha, beta, gamma) {
   const a = alpha * A.DEG, b = beta * A.DEG, g = gamma * A.DEG;
@@ -155,16 +155,22 @@ function onOrientation(e, absolute) {
     // camera direction when the phone is upright and of the top edge when it lies flat.
     const back = [-R[0][2], -R[1][2], -R[2][2]];
     const top = [R[0][1], R[1][1], R[2][1]];
-    const dir = Math.abs(back[2]) < 0.8 ? back : top;
+    // Between "upright" and "flat" (camera pointed 35°–65° up or down) it is unclear which of the two the
+    // compass reports, and the reading there can flip, so the offset is only refined in the two clear poses
+    // and held from the gyro in between.
+    const bz = Math.abs(back[2]);
+    const clear = bz < 0.55 || bz > 0.92;
+    const dir = bz < 0.75 ? back : top;
     const rel = azOfEarth(dir);
     const off = A.normDeg(e.webkitCompassHeading - rel);
-    // circular low-pass
+    const acc = e.webkitCompassAccuracy;
+    O.compassAccuracy = acc;
     if (O.compassOffset == null) O.compassOffset = off;
-    else {
+    else if (clear && !(acc > 30)) {
+      // circular low-pass; ignore single readings that disagree wildly (magnetic glitches)
       const d = ((off - O.compassOffset + 540) % 360) - 180;
-      O.compassOffset = A.normDeg(O.compassOffset + d * 0.08);
+      if (Math.abs(d) < 60 || O.badCount++ > 30) { O.compassOffset = A.normDeg(O.compassOffset + d * 0.03); if (Math.abs(d) < 60) O.badCount = 0; }
     }
-    O.compassAccuracy = e.webkitCompassAccuracy;
   }
 }
 
@@ -193,6 +199,23 @@ function currentRotation() {
     return R;
   }
   return manualRotation(S.manualAz, S.manualAlt);
+}
+
+/** Sensor jitter filter: exponential smoothing of the rotation, re-orthonormalised. Fast turns catch up quickly. */
+function smoothRotation(raw, t) {
+  if (S.mode !== 'sensor' || !O.R) { O.Rs = null; return raw; }
+  const dt = O.lastT ? Math.min(0.1, Math.max(0.001, (t - O.lastT) / 1000)) : 0.016;
+  O.lastT = t;
+  if (!O.Rs) { O.Rs = raw.map((r) => r.slice()); return raw; }
+  const dot = A.dot(O.Rs[2], raw[2]);
+  const ang = Math.acos(Math.max(-1, Math.min(1, dot))) / A.DEG;
+  const tau = ang > 12 ? 0.05 : ang > 3 ? 0.15 : 0.35; // seconds: hold still when the jitter is small
+  const k = 1 - Math.exp(-dt / tau);
+  const m = O.Rs.map((r, i) => r.map((v, j) => v + (raw[i][j] - v) * k));
+  const z = A.norm(m[2]);
+  const x = A.norm(A.sub(m[0], A.scale(z, A.dot(m[0], z))));
+  O.Rs = [x, A.cross(z, x), z];
+  return O.Rs;
 }
 
 function viewDirection(R) { return [-R[2][0], -R[2][1], -R[2][2]]; }
@@ -322,7 +345,7 @@ function draw(time) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, Hh);
   hits = []; placed = [];
-  const P = makeProjector(currentRotation(), focal());
+  const P = makeProjector(smoothRotation(currentRotation(), time || performance.now()), focal());
   const zoom = Math.max(1, 60 / P.vfov);
 
   if (S.cameraOn) { ctx.fillStyle = 'rgba(2,3,10,0.32)'; ctx.fillRect(0, 0, W, Hh); }
@@ -387,7 +410,8 @@ function drawArt(P) {
     const [b, d, f] = solve(ys[0], ys[1], ys[2]);
     const up = (loc[0][2] + loc[1][2] + loc[2][2]) / 3;
     const on = art.con === hl;
-    let alpha = on ? 0.6 : S.cameraOn ? 0.26 : 0.2;
+    const base = 0.45 * S.artLevel * (S.cameraOn ? 1.25 : 1);
+    let alpha = on ? Math.min(0.85, base * 2.2 + 0.12) : base;
     if (up < 0) alpha *= 0.35;
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -981,6 +1005,7 @@ $('optCamera').addEventListener('change', async (e) => {
   if (S.camera && S.mode === 'sensor') await startCamera(); else stopCamera();
   refreshHud();
 });
+$('optArtLevel').addEventListener('input', (e) => { S.artLevel = +e.target.value / 100; syncSettings(); save(); });
 $('optMag').addEventListener('input', (e) => { S.limitMag = +e.target.value; syncSettings(); });
 $('optFov').addEventListener('input', (e) => { S.cameraFov = +e.target.value; syncSettings(); save(); });
 $('optTime').addEventListener('input', (e) => { S.timeOffsetH = +e.target.value; syncSettings(); refreshHud(); });
@@ -997,6 +1022,8 @@ $('optManual').addEventListener('click', async () => {
 function syncSettings() {
   $('magText').textContent = `${fmt(S.limitMag, 1)}등급까지`;
   $('fovText').textContent = `${S.cameraFov}°`;
+  $('artText').textContent = `${Math.round(S.artLevel * 100)}%`;
+  $('optArtLevel').value = Math.round(S.artLevel * 100);
   $('optTime').value = Math.max(-24, Math.min(24, S.timeOffsetH));
   $('travelText').textContent = S.timeOffsetH ? fmtDateTime(now()) : '지금';
   $('optManual').textContent = S.mode === 'sensor' ? '손으로 둘러보기로 바꾸기' : '휴대폰 방향 따라가기(AR)로 바꾸기';
@@ -1023,8 +1050,8 @@ function refreshHud() {
 }
 setInterval(refreshHud, 5000);
 
-function save() { try { localStorage.setItem('starweave.fov', String(S.cameraFov)); } catch {} }
-function load() { try { const f = +localStorage.getItem('starweave.fov'); if (f >= 40 && f <= 85) S.cameraFov = f; } catch {} }
+function save() { try { localStorage.setItem('starweave.fov', String(S.cameraFov)); localStorage.setItem('starweave.art', String(S.artLevel)); } catch {} }
+function load() { try { const f = +localStorage.getItem('starweave.fov'); if (f >= 40 && f <= 85) S.cameraFov = f; const a = localStorage.getItem('starweave.art'); if (a !== null && +a >= 0 && +a <= 1) S.artLevel = +a; } catch {} }
 
 // ---------------------------------------------------------------- start
 async function begin(ar) {
@@ -1060,4 +1087,4 @@ function startStarfield() {
 startStarfield();
 load(); resize();
 loadCatalog().then(() => { updateModel(true); refreshHud(); requestAnimationFrame(draw); });
-window.starweaveDebug = { S, O, rotation: currentRotation, manualRotation };
+window.starweaveDebug = { S, O, rotation: currentRotation, manualRotation, onOrientation };
