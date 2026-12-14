@@ -7,99 +7,116 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="별결">
-<meta name="theme-color" content="#090b1c">
+<meta name="theme-color" content="#05060f">
 <title>별결 · Starweave</title>
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/Pretendard-subset.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <video id="camera" playsinline muted autoplay></video>
 <canvas id="sky"></canvas>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></symbol>
+  <symbol id="i-meteor" viewBox="0 0 24 24"><path d="M4 4l8.5 8.5M9 3.5l6 6M3.5 9l6 6"/><circle cx="16.5" cy="16.5" r="3.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+</svg>
+
 <!-- Start screen: iPhone needs a tap before it allows the compass and camera -->
 <section id="start" class="start">
-  <img src="icon-192.png" alt="" class="start-icon">
-  <h1>별결</h1>
-  <p class="tagline">하늘에 비추면 별과 행성, 별자리 이름이 보여요</p>
-  <button id="startAR" class="primary">하늘 보기 시작</button>
-  <button id="startManual" class="ghost">카메라 없이 둘러보기</button>
-  <p class="fine">카메라·방향 센서·위치 권한을 물어봐요. 영상과 위치는 휴대폰 밖으로 보내지 않아요.</p>
+  <canvas id="startSky" class="start-sky"></canvas>
+  <div class="start-body">
+    <img src="icon-192.png" alt="" class="start-icon">
+    <h1>별결</h1>
+    <p class="tagline">밤하늘에 휴대폰을 비추면<br>별과 별자리가 이름을 알려 줘요</p>
+  </div>
+  <div class="start-actions">
+    <button id="startAR" class="primary">하늘 보기 시작</button>
+    <button id="startManual" class="text-button">카메라 없이 둘러보기</button>
+    <p class="fine">방향 센서 · 카메라 · 위치 권한을 물어봐요<br>영상과 위치는 휴대폰 밖으로 보내지 않아요</p>
+  </div>
 </section>
 
 <header class="hud">
-  <div class="pill">
+  <div class="brand-block">
     <div class="brand">별결</div>
     <div id="status" class="status"></div>
-    <div id="compassWarn" class="warn" hidden>나침반이 흔들려요 · 화면을 옆으로 끌어 맞출 수 있어요</div>
+    <div id="compassWarn" class="warn" hidden>나침반이 흔들려요 · 옆으로 끌어서 맞출 수 있어요</div>
   </div>
-  <div class="buttons">
-    <button class="round" id="btnSearch" aria-label="찾기">⌕</button>
-    <button class="round" id="btnShowers" aria-label="유성우">✦</button>
-    <button class="round" id="btnSettings" aria-label="설정">☰</button>
-    <button class="round" id="btnRed" aria-label="밤눈 보호">◐</button>
-  </div>
+  <div id="readout" class="readout"></div>
 </header>
 
-<footer class="chips">
-  <button id="chipShower" class="chip lantern" hidden></button>
-  <div id="chipGuide" class="chip lantern" hidden><span id="guideText"></span><button id="guideStop">그만</button></div>
-  <div id="chipTime" class="chip thread" hidden><span id="timeText"></span><button id="timeNow">지금으로</button></div>
-  <button id="chipOffset" class="chip thread" hidden></button>
-</footer>
+<div class="bottom">
+  <div class="chips">
+    <button id="chipShower" class="chip lantern" hidden></button>
+    <div id="chipGuide" class="chip lantern" hidden><span id="guideText"></span><button id="guideStop">그만</button></div>
+    <div id="chipTime" class="chip thread" hidden><span id="timeText"></span><button id="timeNow">지금으로</button></div>
+    <button id="chipOffset" class="chip thread" hidden></button>
+  </div>
+  <nav class="toolbar">
+    <button id="btnSearch"><svg><use href="#i-search"/></svg><span>찾기</span></button>
+    <button id="btnShowers"><svg><use href="#i-meteor"/></svg><span>유성우</span></button>
+    <button id="btnRed"><svg><use href="#i-eye"/></svg><span>밤눈 보호</span></button>
+    <button id="btnSettings"><svg><use href="#i-sliders"/></svg><span>설정</span></button>
+  </nav>
+</div>
 
 <!-- Sheets -->
 <div id="scrim" class="scrim" hidden></div>
 
 <section id="sheetInfo" class="sheet" hidden>
+  <div class="grabber"></div>
+  <div class="eyebrow" id="infoKind"></div>
   <div class="sheet-head">
     <div><h2 id="infoTitle"></h2><div id="infoSub" class="sub"></div></div>
     <button id="infoGuide" class="accent">찾아가기</button>
   </div>
   <dl id="infoRows" class="rows"></dl>
-  <button id="infoPeak" class="link" hidden>극대 밤으로 가 보기</button>
+  <button id="infoPeak" class="link" hidden>극대 밤으로 가 보기 →</button>
 </section>
 
 <section id="sheetSearch" class="sheet tall" hidden>
-  <div class="sheet-head"><h2>하늘에서 찾기</h2><button class="close">닫기</button></div>
-  <input id="searchInput" type="search" placeholder="별, 행성, 별자리, 유성우 이름" autocomplete="off">
+  <div class="grabber"></div>
+  <div class="sheet-head"><h2>찾기</h2><button class="close">닫기</button></div>
+  <input id="searchInput" type="search" placeholder="별, 행성, 별자리, 유성우" autocomplete="off">
   <ul id="searchList" class="list"></ul>
 </section>
 
 <section id="sheetShowers" class="sheet tall" hidden>
+  <div class="grabber"></div>
   <div class="sheet-head"><h2>유성우</h2><button class="close">닫기</button></div>
-  <ul id="showerList" class="list"></ul>
-  <p class="fine">화면의 유성은 보기 좋게 늘린 연출이에요. 날짜는 국제유성기구(IMO) 달력의 대표값으로 계산해 해마다 조금 달라질 수 있어요.</p>
+  <ul id="showerList" class="cards"></ul>
+  <p class="fine">화면의 유성은 보기 좋게 늘린 연출이에요. 날짜는 국제유성기구(IMO) 달력의 대표값으로 계산해서 해마다 조금 달라질 수 있어요.</p>
 </section>
 
 <section id="sheetSettings" class="sheet tall" hidden>
+  <div class="grabber"></div>
   <div class="sheet-head"><h2>설정</h2><button class="close">닫기</button></div>
+  <div class="section-title">보기</div>
   <div class="group">
-    <label><input type="checkbox" id="optLines" checked> 별자리 선</label>
-    <label><input type="checkbox" id="optConNames" checked> 별자리 이름</label>
-    <label><input type="checkbox" id="optStarNames" checked> 별 이름</label>
-    <label><input type="checkbox" id="optHorizon" checked> 지평선과 방위</label>
-    <label><input type="checkbox" id="optMeteors" checked> 유성우 복사점과 유성</label>
-    <label><input type="checkbox" id="optCamera" checked> 카메라 화면 겹치기</label>
+    <label class="switch"><span>별자리 선</span><input type="checkbox" id="optLines" checked><i></i></label>
+    <label class="switch"><span>별자리 이름</span><input type="checkbox" id="optConNames" checked><i></i></label>
+    <label class="switch"><span>별 이름</span><input type="checkbox" id="optStarNames" checked><i></i></label>
+    <label class="switch"><span>지평선과 방위</span><input type="checkbox" id="optHorizon" checked><i></i></label>
+    <label class="switch"><span>유성우 복사점과 유성</span><input type="checkbox" id="optMeteors" checked><i></i></label>
+    <label class="switch"><span>카메라 화면 겹치기</span><input type="checkbox" id="optCamera" checked><i></i></label>
   </div>
+  <div class="section-title">조절</div>
   <div class="group">
-    <div class="label-row"><span>가장 어두운 별</span><span id="magText"></span></div>
-    <input type="range" id="optMag" min="2" max="6.5" step="0.5" value="5">
-    <div class="fine">도시에서는 3~4, 시골 맑은 밤은 6</div>
+    <div class="slider"><div class="label-row"><span>가장 어두운 별</span><span id="magText"></span></div>
+      <input type="range" id="optMag" min="2" max="6.5" step="0.5" value="5">
+      <div class="hint">도시에서는 3~4, 시골 맑은 밤은 6</div></div>
+    <div class="slider"><div class="label-row"><span>카메라 배율 맞추기</span><span id="fovText"></span></div>
+      <input type="range" id="optFov" min="40" max="85" step="1" value="63">
+      <div class="hint">카메라 속 별과 표시의 간격이 안 맞으면 조절하세요</div></div>
+    <div class="slider"><div class="label-row"><span>시간 여행</span><span id="travelText"></span></div>
+      <input type="range" id="optTime" min="-24" max="24" step="0.25" value="0"></div>
   </div>
-  <div class="group">
-    <div class="label-row"><span>카메라 배율 맞추기</span><span id="fovText"></span></div>
-    <input type="range" id="optFov" min="40" max="85" step="1" value="63">
-    <div class="fine">카메라 속 별과 표시가 커지거나 작게 어긋나면 조절하세요.</div>
-  </div>
-  <div class="group">
-    <div class="label-row"><span>시간 여행</span><span id="travelText"></span></div>
-    <input type="range" id="optTime" min="-24" max="24" step="0.25" value="0">
-  </div>
-  <div class="group">
-    <button id="optManual" class="ghost small">손으로 둘러보기로 바꾸기</button>
-  </div>
-  <p class="fine">별: ESA Hipparcos 목록(1997) · 별 이름·별자리 선: d3-celestial © Olaf Frohn (BSD-3) · 행성: JPL Standish 근사 궤도요소 · 달: 천문연감 저정밀 식 · 유성우: IMO 달력 형식 대표값</p>
+  <button id="optManual" class="text-button left">손으로 둘러보기로 바꾸기</button>
+  <p class="fine">별 ESA Hipparcos 목록(1997) · 별 이름과 별자리 선 d3-celestial © Olaf Frohn (BSD-3) · 행성 JPL Standish 근사 궤도요소 · 달 천문연감 저정밀 식 · 유성우 IMO 달력 형식 대표값 · 글꼴 Pretendard (SIL OFL)</p>
 </section>
 
 <script type="module" src="app.js"></script>

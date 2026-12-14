@@ -7,7 +7,7 @@ const ctx = canvas.getContext('2d');
 const video = $('camera');
 
 const C = {
-  lantern: '#ffbd61', thread: '#73d9d1', horizon: '#fa8c66', label: 'rgba(255,255,255,0.9)',
+  lantern: '#ffc477', thread: '#8fd8d2', horizon: '#f29a7a', label: 'rgba(255,255,255,0.9)',
   planet: { sun: '#ffd966', moon: '#ebebdb', mercury: '#bfb8ad', venus: '#fff2c7', mars: '#ff8059', jupiter: '#f2d1a6', saturn: '#edd994', uranus: '#9ee6eb', neptune: '#7399ff' },
 };
 
@@ -222,37 +222,46 @@ function makeProjector(R, f) {
 
 // ---------------------------------------------------------------- rendering
 let hits = [];
+const FONT = 'Pretendard, -apple-system, "Apple SD Gothic Neo", sans-serif';
 function starColor(bv) {
+  // Gentle, slightly desaturated blackbody-ish tint from B−V.
   const t = Math.max(-0.4, Math.min(2, bv ?? 0.6));
   let r, g, b;
-  if (t < 0) { const u = t + 0.4; r = 0.66 + 0.85 * u; g = 0.76 + 0.6 * u; b = 1; }
-  else if (t < 0.4) { const u = t / 0.4; r = 1; g = 1 - 0.1 * u; b = 1 - 0.25 * u; }
-  else if (t < 1) { const u = (t - 0.4) / 0.6; r = 1; g = 0.9 - 0.18 * u; b = 0.75 - 0.3 * u; }
-  else { const u = t - 1; r = 1; g = 0.72 - 0.17 * u; b = 0.45 - 0.2 * u; }
+  if (t < 0) { const u = t + 0.4; r = 0.72 + 0.7 * u; g = 0.82 + 0.45 * u; b = 1; }
+  else if (t < 0.4) { const u = t / 0.4; r = 1; g = 1 - 0.06 * u; b = 1 - 0.16 * u; }
+  else if (t < 1) { const u = (t - 0.4) / 0.6; r = 1; g = 0.94 - 0.14 * u; b = 0.84 - 0.24 * u; }
+  else { const u = t - 1; r = 1; g = 0.8 - 0.14 * u; b = 0.6 - 0.18 * u; }
   return [Math.min(1, r) * 255 | 0, Math.min(1, g) * 255 | 0, Math.min(1, b) * 255 | 0];
 }
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-function text(str, x, y, { size = 12, weight = 600, color = C.label, align = 'center' } = {}) {
-  ctx.font = `${weight} ${size}px ui-rounded, -apple-system, "Apple SD Gothic Neo", sans-serif`;
-  ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+function text(str, x, y, { size = 12, weight = 600, color = C.label, align = 'center', spacing = 0, shadow = true } = {}) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
+  if (shadow) { ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 6; }
+  ctx.fillStyle = color;
   ctx.fillText(str, x, y);
+  ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
 }
 function dotAt(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+}
 
+let lastReadout = 0;
 function draw(time) {
   updateModel(false);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, Hh);
   hits = [];
-  if (S.cameraOn) { ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(0, 0, W, Hh); }
-  else {
-    const g = ctx.createLinearGradient(0, 0, 0, Hh); g.addColorStop(0, '#121433'); g.addColorStop(1, '#090b1c');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
-  }
   const P = makeProjector(currentRotation(), focal());
   const zoom = Math.max(1, 60 / P.vfov);
 
-  if (!S.cameraOn && S.horizon) drawGround(P);
+  if (S.cameraOn) { ctx.fillStyle = 'rgba(2,3,10,0.32)'; ctx.fillRect(0, 0, W, Hh); }
+  else drawSkyBackground(P);
+  if (S.horizon) drawGround(P);
   if (S.lines) drawConLines(P);
   drawStars(P, zoom);
   if (S.conNames) drawConNames(P);
@@ -260,8 +269,24 @@ function draw(time) {
   drawBodies(P, zoom);
   if (S.meteors) drawShowers(P, time / 1000);
   if (S.selection) drawSelection(P, S.selection);
+  drawReticle();
   if (S.guide) drawGuide(P, S.guide, time / 1000);
+  drawVignette();
+  if (time - lastReadout > 120) { lastReadout = time; updateReadout(P); }
   requestAnimationFrame(draw);
+}
+
+function drawSkyBackground(P) {
+  // Deep blue that warms slightly toward the horizon, like real twilight air glow.
+  const up = P.cam([0, 0, 1]);
+  const l = Math.hypot(up[0], up[1]) || 1;
+  const dir = [up[0] / l, -up[1] / l];               // screen direction toward the zenith
+  const s0 = up[2] * P.f / l;                          // distance from centre to the horizon line
+  const hx = P.cx + dir[0] * s0, hy = P.cy + dir[1] * s0;
+  const g = ctx.createLinearGradient(hx, hy, hx + dir[0] * Hh * 1.2, hy + dir[1] * Hh * 1.2);
+  g.addColorStop(0, '#1a1a3a'); g.addColorStop(0.18, '#10122b'); g.addColorStop(0.6, '#080a1d'); g.addColorStop(1, '#04050f');
+  ctx.fillStyle = Number.isFinite(hx + hy) ? g : '#080a1d';
+  ctx.fillRect(0, 0, W, Hh);
 }
 
 function drawGround(P) {
@@ -276,22 +301,41 @@ function drawGround(P) {
     if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); poly.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
   }
   if (poly.length < 3) return;
+  const l = Math.hypot(up[0], up[1]) || 1;
+  const down = [-up[0] / l, up[1] / l];
+  const s0 = up[2] * P.f / l;
+  const hx = P.cx - down[0] * s0, hy = P.cy - down[1] * s0;
+  let fill = S.cameraOn ? 'rgba(4,5,12,0.35)' : 'rgba(4,5,12,0.9)';
+  if (Number.isFinite(hx + hy)) {
+    const g = ctx.createLinearGradient(hx, hy, hx + down[0] * 220, hy + down[1] * 220);
+    if (S.cameraOn) { g.addColorStop(0, 'rgba(10,8,20,0.15)'); g.addColorStop(1, 'rgba(4,5,12,0.55)'); }
+    else { g.addColorStop(0, 'rgba(32,22,38,0.92)'); g.addColorStop(0.25, 'rgba(12,11,22,0.96)'); g.addColorStop(1, 'rgba(4,5,10,0.98)'); }
+    fill = g;
+  }
   ctx.beginPath(); ctx.moveTo(...poly[0]); for (const p of poly.slice(1)) ctx.lineTo(...p); ctx.closePath();
-  ctx.fillStyle = 'rgba(5,8,13,0.72)'; ctx.fill();
+  ctx.fillStyle = fill; ctx.fill();
 }
 
 function drawHorizon(P) {
-  ctx.beginPath();
+  const path = new Path2D();
   for (let i = 0; i < 120; i++) {
     const s = P.segment(A.localVector(0, i * 3), A.localVector(0, i * 3 + 3));
-    if (s && P.vis(s[0], 2000)) { ctx.moveTo(...s[0]); ctx.lineTo(...s[1]); }
+    if (s && P.vis(s[0], 2000)) { path.moveTo(...s[0]); path.lineTo(...s[1]); }
   }
-  ctx.strokeStyle = 'rgba(250,140,102,0.7)'; ctx.lineWidth = 1.2; ctx.stroke();
-  for (const [name, az] of [['북', 0], ['북동', 45], ['동', 90], ['남동', 135], ['남', 180], ['남서', 225], ['서', 270], ['북서', 315]]) {
-    const p = P.project(A.localVector(0, az));
-    if (!P.vis(p)) continue;
-    const major = az % 90 === 0;
-    text(name, p[0], p[1] + 14, { size: major ? 17 : 12, weight: major ? 800 : 600, color: C.horizon });
+  ctx.strokeStyle = 'rgba(242,154,122,0.16)'; ctx.lineWidth = 5; ctx.stroke(path);
+  ctx.strokeStyle = 'rgba(242,154,122,0.7)'; ctx.lineWidth = 1; ctx.stroke(path);
+  // Small ticks every 15°, names on the cardinal and intercardinal points.
+  const names = { 0: '북', 45: '북동', 90: '동', 135: '남동', 180: '남', 225: '남서', 270: '서', 315: '북서' };
+  for (let az = 0; az < 360; az += 15) {
+    const a = P.project(A.localVector(0, az)), b = P.project(A.localVector(-0.9, az));
+    if (!a || !b || !P.vis(a)) continue;
+    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b);
+    ctx.strokeStyle = 'rgba(242,154,122,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+    if (names[az] !== undefined) {
+      const major = az % 90 === 0;
+      text(names[az], a[0], a[1] - 14, { size: major ? 15 : 11, weight: major ? 700 : 600, spacing: 1,
+        color: az === 0 ? C.lantern : major ? 'rgba(255,214,196,0.95)' : 'rgba(242,154,122,0.8)' });
+    }
   }
 }
 
@@ -307,24 +351,32 @@ function highlightCon() {
 function drawConLines(P) {
   const hl = highlightCon();
   const normal = new Path2D(), lit = new Path2D();
+  const gap = 5; // lines stop short of the stars, like thread pulled between beads
   M.conLines.forEach((fig, ci) => {
     const path = cons[ci].id === hl ? lit : normal;
     for (const line of fig) for (let k = 0; k < line.length - 1; k++) {
       const s = P.segment(line[k], line[k + 1]);
       if (!s || !(P.vis(s[0], 600) || P.vis(s[1], 600))) continue;
-      path.moveTo(...s[0]); path.lineTo(...s[1]);
+      const dx = s[1][0] - s[0][0], dy = s[1][1] - s[0][1], L = Math.hypot(dx, dy);
+      if (L < gap * 2.5) continue;
+      const ux = dx / L * gap, uy = dy / L * gap;
+      path.moveTo(s[0][0] + ux, s[0][1] + uy); path.lineTo(s[1][0] - ux, s[1][1] - uy);
     }
   });
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(115,217,209,0.42)'; ctx.lineWidth = 1; ctx.stroke(normal);
-  ctx.strokeStyle = 'rgba(255,189,97,0.9)'; ctx.lineWidth = 1.8; ctx.stroke(lit);
+  ctx.strokeStyle = S.cameraOn ? 'rgba(160,226,220,0.45)' : 'rgba(143,216,210,0.30)'; ctx.lineWidth = 0.9; ctx.stroke(normal);
+  ctx.strokeStyle = 'rgba(255,196,119,0.22)'; ctx.lineWidth = 5; ctx.stroke(lit);
+  ctx.strokeStyle = 'rgba(255,206,140,0.95)'; ctx.lineWidth = 1.4; ctx.stroke(lit);
 }
 
 function drawConNames(P) {
+  const hl = highlightCon();
   M.conLabel.forEach((v, i) => {
     const p = P.project(v);
     if (!P.vis(p, 0)) return;
-    text(cons[i].k, p[0], p[1], { size: 12, weight: 700, color: `rgba(115,217,209,${v[2] < 0 ? 0.3 : 0.85})` });
+    const below = v[2] < 0, on = cons[i].id === hl;
+    text(cons[i].k, p[0], p[1], { size: on ? 13 : 11, weight: on ? 700 : 500, spacing: 0.6,
+      color: on ? C.lantern : `rgba(158,222,216,${below ? 0.25 : 0.7})` });
     hits.push({ t: { kind: 'con', id: cons[i].id }, p, pr: 3 });
   });
 }
@@ -338,17 +390,22 @@ function drawStars(P, zoom) {
     const v = M.star[i], p = P.project(v);
     if (!P.vis(p, 10)) continue;
     const below = v[2] < 0;
-    const r = Math.max(0.7, (limit + 1.2 - s.m) * 0.55 * sz);
+    const k = limit + 1 - s.m;                       // brightness above the cutoff
+    const r = Math.max(0.55, 0.32 * k * sz + 0.05 * k * k);
     const c = starColor(s.b);
-    if (s.m < 1.5 && !below) {
-      const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r * 3.2);
-      g.addColorStop(0, rgba(c, 0.35)); g.addColorStop(1, rgba(c, 0));
-      dotAt(p[0], p[1], r * 3.2, g);
+    const a = below ? 0.25 : Math.min(1, 0.35 + k * 0.16);
+    if (s.m < 2.6 && !below) {
+      const h = r * (s.m < 1 ? 5 : 3.6);
+      const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], h);
+      g.addColorStop(0, rgba(c, 0.32)); g.addColorStop(0.35, rgba(c, 0.1)); g.addColorStop(1, rgba(c, 0));
+      dotAt(p[0], p[1], h, g);
     }
-    dotAt(p[0], p[1], r, rgba(c, below ? 0.3 : Math.min(1, 0.45 + (limit - s.m) * 0.18)));
+    dotAt(p[0], p[1], r, rgba(c, a));
+    if (r > 1.6 && !below) dotAt(p[0], p[1], r * 0.45, `rgba(255,255,255,${a})`); // hot white core
     if (s.m < 4.5) hits.push({ t: { kind: 'star', id: i }, p, pr: s.m });
     if (S.starNames && s.m < labelLimit && (s.k || s.n)) {
-      text(s.k || s.n, p[0] + r + 4, p[1], { size: 11, weight: 500, align: 'left', color: `rgba(255,255,255,${below ? 0.35 : 0.9})` });
+      text(s.k || s.n, p[0] + r + 6, p[1] + 0.5, { size: 11.5, weight: 500, align: 'left',
+        color: `rgba(236,236,255,${below ? 0.3 : 0.82})` });
     }
   }
 }
@@ -359,28 +416,33 @@ function drawBodies(P, zoom) {
     const v = M.body[b.id], p = P.project(v);
     if (!P.vis(p, 60)) continue;
     const below = v[2] < 0, col = C.planet[b.id];
-    const r = b.id === 'sun' || b.id === 'moon' ? Math.max(9, 0.26 * ppd) : Math.max(2.6, (S.limitMag + 1.5 - b.mag) * 0.6 * Math.sqrt(Math.min(zoom, 3)));
-    const glow = r * (b.id === 'sun' ? 3 : 2.4);
-    const g = ctx.createRadialGradient(p[0], p[1], r * 0.5, p[0], p[1], glow);
-    g.addColorStop(0, hexA(col, below ? 0.1 : 0.4)); g.addColorStop(1, hexA(col, 0));
+    const big = b.id === 'sun' || b.id === 'moon';
+    const r = big ? Math.max(10, 0.26 * ppd) : Math.max(2.8, (S.limitMag + 1.5 - b.mag) * 0.55 * Math.sqrt(Math.min(zoom, 3)));
+    const glow = r * (b.id === 'sun' ? 4 : big ? 2.6 : 3.4);
+    const g = ctx.createRadialGradient(p[0], p[1], r * 0.4, p[0], p[1], glow);
+    g.addColorStop(0, hexA(col, below ? 0.08 : 0.38)); g.addColorStop(1, hexA(col, 0));
     dotAt(p[0], p[1], glow, g);
     if (b.id === 'moon') drawMoon(P, p, r, b.illum, v, below);
-    else dotAt(p[0], p[1], r, hexA(col, below ? 0.35 : 1));
-    if (b.id === 'saturn') {
-      ctx.beginPath(); ctx.ellipse(p[0], p[1], r * 2.1, r * 0.7, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = hexA(col, below ? 0.3 : 0.8); ctx.lineWidth = 1; ctx.stroke();
+    else {
+      const body = ctx.createRadialGradient(p[0] - r * 0.3, p[1] - r * 0.3, 0, p[0], p[1], r);
+      body.addColorStop(0, hexA('#ffffff', below ? 0.35 : 1)); body.addColorStop(1, hexA(col, below ? 0.35 : 1));
+      dotAt(p[0], p[1], r, body);
     }
-    text(b.ko, p[0] + r + 6, p[1] - 1, { size: 13, weight: 800, align: 'left', color: hexA(C.lantern, below ? 0.4 : 1) });
+    if (b.id === 'saturn') {
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], r * 2.2, r * 0.65, -0.35, 0, Math.PI * 2);
+      ctx.strokeStyle = hexA(col, below ? 0.3 : 0.75); ctx.lineWidth = 1; ctx.stroke();
+    }
+    // Planet tag: small caps-style label with a hairline leader.
+    const lx = p[0] + r + 10, ly = p[1] - r - 6;
+    ctx.beginPath(); ctx.moveTo(p[0] + r * 0.8, p[1] - r * 0.8); ctx.lineTo(lx - 2, ly + 4);
+    ctx.strokeStyle = hexA(C.lantern, below ? 0.25 : 0.55); ctx.lineWidth = 0.8; ctx.stroke();
+    text(b.ko, lx, ly, { size: 13, weight: 700, align: 'left', color: hexA(C.lantern, below ? 0.4 : 1) });
     hits.push({ t: { kind: 'body', id: b.id }, p, pr: -2 });
   }
 }
-function hexA(hex, a) {
-  const n = parseInt(hex.slice(1), 16);
-  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
-}
 
 function drawMoon(P, p, r, k, moonV, dim) {
-  dotAt(p[0], p[1], r, `rgba(46,46,46,${dim ? 0.4 : 0.85})`);
+  dotAt(p[0], p[1], r, `rgba(40,40,46,${dim ? 0.4 : 0.9})`);
   let angle = 0;
   const sun = M.body.sun;
   if (sun) {
@@ -395,7 +457,10 @@ function drawMoon(P, p, r, k, moonV, dim) {
     const t = Math.PI / 2 - Math.PI * s / 24;
     ctx.lineTo((k >= 0.5 ? -w : w) * Math.cos(t), r * Math.sin(t));
   }
-  ctx.closePath(); ctx.fillStyle = hexA(C.planet.moon, dim ? 0.4 : 1); ctx.fill();
+  ctx.closePath();
+  const g = ctx.createRadialGradient(r * 0.3, -r * 0.2, 0, 0, 0, r);
+  g.addColorStop(0, `rgba(255,252,240,${dim ? 0.4 : 1})`); g.addColorStop(1, `rgba(214,212,196,${dim ? 0.4 : 1})`);
+  ctx.fillStyle = g; ctx.fill();
   ctx.restore();
 }
 
@@ -409,21 +474,27 @@ function drawShowers(P, t) {
         const s = P.segment(m.tail, m.head);
         if (!s || !P.vis(s[1], 200)) continue;
         const g = ctx.createLinearGradient(s[0][0], s[0][1], s[1][0], s[1][1]);
-        g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, `rgba(255,255,255,${m.b})`);
+        g.addColorStop(0, 'rgba(180,220,255,0)'); g.addColorStop(0.7, `rgba(220,236,255,${m.b * 0.6})`); g.addColorStop(1, `rgba(255,255,255,${m.b})`);
         ctx.beginPath(); ctx.moveTo(...s[0]); ctx.lineTo(...s[1]);
-        ctx.strokeStyle = g; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
-        dotAt(s[1][0], s[1][1], 2.2, `rgba(255,247,217,${m.b})`);
+        ctx.strokeStyle = g; ctx.lineWidth = 1.8; ctx.lineCap = 'round'; ctx.stroke();
+        const hg = ctx.createRadialGradient(s[1][0], s[1][1], 0, s[1][0], s[1][1], 7);
+        hg.addColorStop(0, `rgba(255,255,255,${m.b})`); hg.addColorStop(1, 'rgba(255,255,255,0)');
+        dotAt(s[1][0], s[1][1], 7, hg);
       }
     }
     const p = P.project(rad);
     if (!P.vis(p)) continue;
+    // Radiant: soft ring with short rays.
+    const a = below ? 0.35 : 0.95;
+    ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, Math.PI * 2);
+    ctx.strokeStyle = hexA(C.lantern, a * 0.8); ctx.lineWidth = 1; ctx.stroke();
     ctx.beginPath();
-    for (let k = 0; k < 8; k++) {
-      const a = k * Math.PI / 4, o = k % 2 === 0 ? 13 : 9;
-      ctx.moveTo(p[0] + 5 * Math.cos(a), p[1] + 5 * Math.sin(a)); ctx.lineTo(p[0] + o * Math.cos(a), p[1] + o * Math.sin(a));
+    for (let k = 0; k < 12; k++) {
+      const ang = k * Math.PI / 6, o = k % 3 === 0 ? 17 : 12;
+      ctx.moveTo(p[0] + 10 * Math.cos(ang), p[1] + 10 * Math.sin(ang)); ctx.lineTo(p[0] + o * Math.cos(ang), p[1] + o * Math.sin(ang));
     }
-    ctx.strokeStyle = hexA(C.lantern, below ? 0.35 : 0.95); ctx.lineWidth = 1.6; ctx.stroke();
-    text(sh.ko, p[0], p[1] + 24, { size: 12, weight: 800, color: hexA(C.lantern, below ? 0.4 : 0.95) });
+    ctx.strokeStyle = hexA(C.lantern, a); ctx.lineWidth = 1.2; ctx.stroke();
+    text(sh.ko, p[0], p[1] - 28, { size: 12, weight: 700, color: hexA(C.lantern, a) });
     hits.push({ t: { kind: 'shower', id: sh.id }, p, pr: -1 });
   }
 }
@@ -431,8 +502,31 @@ function drawShowers(P, t) {
 function drawSelection(P, t) {
   const v = targetVector(t), p = v && P.project(v);
   if (!P.vis(p)) return;
-  ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(p[0], p[1], 16, 0, Math.PI * 2);
-  ctx.strokeStyle = C.lantern; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath(); ctx.arc(p[0], p[1], 15, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,196,119,0.9)'; ctx.lineWidth = 1.2; ctx.stroke();
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2;
+    ctx.beginPath(); ctx.moveTo(p[0] + 19 * Math.cos(a), p[1] + 19 * Math.sin(a)); ctx.lineTo(p[0] + 25 * Math.cos(a), p[1] + 25 * Math.sin(a));
+    ctx.stroke();
+  }
+}
+
+function drawReticle() {
+  const x = W / 2, y = Hh / 2;
+  ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1; ctx.stroke();
+  dotAt(x, y, 1.5, 'rgba(255,255,255,0.5)');
+}
+
+function drawVignette() {
+  const g = ctx.createRadialGradient(W / 2, Hh / 2, Math.min(W, Hh) * 0.45, W / 2, Hh / 2, Math.hypot(W, Hh) * 0.62);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,6,0.45)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
+}
+
+function updateReadout(P) {
+  const { alt, az } = A.altAz(viewDirection(P.R));
+  $('readout').innerHTML = `<b>${A.compassName(az)} ${Math.round(az)}°</b><span>고도 ${Math.round(alt)}°</span>`;
 }
 
 function drawGuide(P, t, time) {
@@ -440,20 +534,24 @@ function drawGuide(P, t, time) {
   if (!v) return;
   const c = P.cam(v), p = P.screen(c);
   if (p && P.vis(p, -30)) {
-    const r = 22 + 6 * Math.sin(time * 4);
-    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.strokeStyle = C.lantern; ctx.lineWidth = 2.5; ctx.stroke();
+    const r = 24 + 5 * Math.sin(time * 3.5);
+    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,196,119,0.25)'; ctx.lineWidth = 7; ctx.stroke();
+    ctx.strokeStyle = C.lantern; ctx.lineWidth = 1.6; ctx.stroke();
     return;
   }
   let dx = c[0], dy = -c[1];
   const l = Math.hypot(dx, dy);
   if (l < 1e-6) { dx = 0; dy = -1; } else { dx /= l; dy /= l; }
-  const inset = 70;
-  const tt = Math.min(dx ? (W / 2 - inset) / Math.abs(dx) : Infinity, dy ? (Hh / 2 - inset) / Math.abs(dy) : Infinity);
+  const inset = 64;
+  const tt = Math.min(dx ? (W / 2 - inset) / Math.abs(dx) : Infinity, dy ? (Hh / 2 - inset * 2) / Math.abs(dy) : Infinity);
   const tip = [W / 2 + dx * tt, Hh / 2 + dy * tt];
   ctx.save(); ctx.translate(...tip); ctx.rotate(Math.atan2(dy, dx));
-  ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(-10, -12); ctx.lineTo(-4, 0); ctx.lineTo(-10, 12); ctx.closePath();
+  ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fillStyle = 'rgba(13,15,30,0.7)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(255,196,119,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -7); ctx.lineTo(-2, 0); ctx.lineTo(-5, 7); ctx.closePath();
   ctx.fillStyle = C.lantern; ctx.fill(); ctx.restore();
-  text(targetTitle(t), tip[0] - dx * 34, tip[1] - dy * 34, { size: 13, weight: 700, color: C.lantern });
+  text(targetTitle(t), tip[0] - dx * 44, tip[1] - dy * 44, { size: 12.5, weight: 700, color: C.lantern });
 }
 
 // ---------------------------------------------------------------- gestures
@@ -545,6 +643,7 @@ function openInfo(t) {
   updateModel(true);
   const v = targetVector(t);
   $('infoTitle').textContent = targetTitle(t);
+  $('infoKind').textContent = { star: '별', body: t.id === 'sun' ? '항성' : t.id === 'moon' ? '위성' : '행성', con: '별자리', shower: '유성우' }[t.kind];
   let sub = '';
   const rows = [];
   if (v) {
@@ -612,8 +711,8 @@ function renderSearch() {
   updateModel(true);
   const q = $('searchInput').value.trim().toLowerCase();
   const items = [];
-  for (const b of M.bodies) items.push({ t: { kind: 'body', id: b.id }, title: b.ko, detail: b.en, sym: b.id === 'sun' ? '☀' : b.id === 'moon' ? '☾' : '●' });
-  for (const sh of A.SHOWERS) items.push({ t: { kind: 'shower', id: sh.id }, title: sh.ko, detail: sh.en, sym: '✦' });
+  for (const b of M.bodies) items.push({ t: { kind: 'body', id: b.id }, title: b.ko, detail: b.en, sym: b.id === 'sun' ? '☀' : b.id === 'moon' ? '☾' : '◉' });
+  for (const sh of A.SHOWERS) items.push({ t: { kind: 'shower', id: sh.id }, title: sh.ko, detail: sh.en, sym: '⁂' });
   for (const c of cons) items.push({ t: { kind: 'con', id: c.id }, title: c.k, detail: c.n, sym: '⋰' });
   stars.forEach((s, i) => { if (s.k || s.n) items.push({ t: { kind: 'star', id: i }, title: s.name, detail: [s.n, s.g].filter(Boolean).join(' · '), sym: '✧' }); });
   const list = $('searchList');
@@ -637,14 +736,19 @@ function renderShowers() {
     return Math.abs(A.daysToPeak(a, l)) - Math.abs(A.daysToPeak(b, l));
   }).forEach((sh) => {
     const active = A.isActive(sh, l);
-    const el = li('✦', sh.ko, `극대 ${fmtDateTime(A.peakDate(sh, d))} 무렵 · 극대 ZHR 약 ${sh.zhr} · ${conByAbbr(sh.con)?.k ?? sh.con}`, showerStatus(sh, l), active ? 'on' : null);
-    const acts = document.createElement('div'); acts.className = 'acts';
-    const b1 = document.createElement('button'); b1.textContent = '복사점 찾기';
-    b1.onclick = () => { S.guide = { kind: 'shower', id: sh.id }; closeSheets(); refreshHud(); };
-    const b2 = document.createElement('button'); b2.textContent = '극대 밤으로 가 보기';
-    b2.onclick = () => { goToPeak(sh.id); closeSheets(); };
-    acts.append(b1, b2);
-    el.querySelector('.main').append(acts);
+    const el = document.createElement('li');
+    if (active) el.classList.add('on');
+    el.innerHTML = `<div class="top"><span class="t"></span><span class="badge"></span></div>
+      <div class="meta"><div>극대<b class="m1"></b></div><div>극대 ZHR<b class="m2"></b></div><div>복사점<b class="m3"></b></div></div>
+      <div class="acts"><button class="a1">복사점 찾기</button><button class="a2">극대 밤으로 가 보기</button></div>`;
+    el.querySelector('.t').textContent = sh.ko;
+    el.querySelector('.badge').textContent = showerStatus(sh, l);
+    const pk = A.peakDate(sh, d);
+    el.querySelector('.m1').textContent = `${pk.getMonth() + 1}/${pk.getDate()} ${pk.getHours()}시`;
+    el.querySelector('.m2').textContent = `약 ${sh.zhr}개/시`;
+    el.querySelector('.m3').textContent = conByAbbr(sh.con)?.k ?? sh.con;
+    el.querySelector('.a1').onclick = () => { S.guide = { kind: 'shower', id: sh.id }; closeSheets(); refreshHud(); };
+    el.querySelector('.a2').onclick = () => { goToPeak(sh.id); closeSheets(); };
     list.append(el);
   });
 }
@@ -652,7 +756,7 @@ function renderShowers() {
 $('btnSearch').onclick = () => { $('searchInput').value = ''; renderSearch(); openSheet('sheetSearch'); };
 $('btnShowers').onclick = () => { renderShowers(); openSheet('sheetShowers'); };
 $('btnSettings').onclick = () => { syncSettings(); openSheet('sheetSettings'); };
-$('btnRed').onclick = () => document.body.classList.toggle('red');
+$('btnRed').onclick = () => { const on = document.body.classList.toggle('red'); $('btnRed').classList.toggle('on', on); };
 $('chipShower').onclick = () => { renderShowers(); openSheet('sheetShowers'); };
 $('guideStop').onclick = () => { S.guide = null; refreshHud(); };
 $('timeNow').onclick = () => { S.timeOffsetH = 0; syncSettings(); refreshHud(); };
@@ -725,6 +829,23 @@ async function begin(ar) {
 $('startAR').addEventListener('click', () => begin(true));
 $('startManual').addEventListener('click', () => begin(false));
 
+function startStarfield() {
+  const c = $('startSky'), g = c.getContext('2d');
+  const pts = Array.from({ length: 160 }, () => [Math.random(), Math.random() ** 1.4, Math.random() ** 3, Math.random() * 6.28]);
+  const tick = (t) => {
+    if ($('start').hidden) return;
+    const w = c.clientWidth, h = c.clientHeight, r = Math.min(window.devicePixelRatio || 1, 2);
+    if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
+    g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+    for (const [x, y, m, ph] of pts) {
+      const a = 0.25 + 0.6 * m + 0.15 * Math.sin(t / 900 + ph);
+      g.beginPath(); g.arc(x * w, y * h * 0.75, 0.5 + m * 1.6, 0, 6.283); g.fillStyle = `rgba(235,235,255,${a})`; g.fill();
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+startStarfield();
 load(); resize();
 loadCatalog().then(() => { updateModel(true); refreshHud(); requestAnimationFrame(draw); });
 window.starweaveDebug = { S, O, rotation: currentRotation, manualRotation };
