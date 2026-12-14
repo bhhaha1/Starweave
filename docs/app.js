@@ -950,7 +950,7 @@ function renderSearch() {
   const ALIAS = { body: { sun: '해', venus: '샛별 개밥바라기' }, con: { UMa: '북두칠성', UMi: '작은북두칠성' }, dso: { M45: '좀생이별' } };
   for (const b of M.bodies) items.push({ t: { kind: 'body', id: b.id }, title: b.ko, detail: b.en, extra: ALIAS.body[b.id], sym: b.id === 'sun' ? '☀' : b.id === 'moon' ? '☾' : '◉' });
   for (const sh of A.SHOWERS) items.push({ t: { kind: 'shower', id: sh.id }, title: sh.ko, detail: sh.en, sym: '⁂' });
-  for (const c of cons) items.push({ t: { kind: 'con', id: c.id }, title: c.k, detail: c.n, extra: ALIAS.con[c.id], sym: '⋰' });
+  for (const c of cons) items.push({ t: { kind: 'con', id: c.id }, title: c.k, detail: c.n, extra: [ALIAS.con[c.id], c.a].filter(Boolean).join(' '), sym: '⋰' });
   dsos.forEach((o, i) => items.push({ t: { kind: 'dso', id: i }, title: o.k || o.e || o.id, detail: [o.id, o.k ? o.e : null, DSO_KIND(o.t)].filter(Boolean).join(' · '), extra: ALIAS.dso[o.id], sym: '◌' }));
   stars.forEach((s, i) => { if (s.k || s.n) items.push({ t: { kind: 'star', id: i }, title: s.name, detail: [s.a, s.n, s.g].filter(Boolean).join(' · '), sym: '✧' }); });
   const list = $('searchList');

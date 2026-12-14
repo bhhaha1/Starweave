@@ -33,6 +33,14 @@ KO_ALIAS = {
     32349: "천랑성",              # Sirius
 }
 
+# Korean constellation names. The list's Korean names are kept except where the Korea Astronomy and Space Science
+# Institute (astro.kasi.re.kr, 별자리 전설, 52 constellations) writes a different one; constellations KASI does not
+# list were checked against Korean Wikipedia (국제천문연맹 지정 별자리), which matched. The replaced name and other
+# names in use stay searchable.
+CON_KO = {"Cyg": "백조자리", "Her": "헤르쿨레스자리", "CrB": "왕관자리"}
+CON_ALIAS = {"Cyg": "고니자리", "Her": "허큘리스자리 헤라클레스자리", "CrB": "북쪽왕관자리",
+             "Oph": "땅꾼자리", "Vul": "여우자리"}
+
 # Korean readings for named stars the name list leaves without one.
 KO_FILL = {
     "Men": "멘", "KeKouan": "케코우안", "Imai": "이마이", "Rutilicus": "루틸리쿠스", "Paikauhale": "파이카우할레",
@@ -55,7 +63,7 @@ ASTERISMS = {
 }
 
 MESSIER_KO = {
-    "M1": "게 성운", "M8": "석호 성운", "M11": "들오리 성단", "M13": "헤라클레스자리 구상성단", "M16": "독수리 성운",
+    "M1": "게 성운", "M8": "석호 성운", "M11": "들오리 성단", "M13": "헤르쿨레스자리 구상성단", "M16": "독수리 성운",
     "M17": "오메가 성운", "M20": "삼렬 성운", "M27": "아령 성운", "M31": "안드로메다은하", "M33": "삼각형자리 은하",
     "M42": "오리온 대성운", "M44": "벌집 성단", "M45": "플레이아데스 성단", "M51": "소용돌이 은하", "M57": "고리 성운",
     "M64": "검은 눈 은하", "M81": "보데 은하", "M82": "시가 은하", "M97": "올빼미 성운", "M101": "바람개비 은하",
@@ -126,7 +134,8 @@ def main():
         cout.append({
             "id": f["id"],
             "n": p["name"],
-            "k": p.get("ko") or p["name"],
+            "k": CON_KO.get(f["id"]) or p.get("ko") or p["name"],
+            **({"a": CON_ALIAS[f["id"]]} if f["id"] in CON_ALIAS else {}),
             "r": ra360(ra),
             "d": round(dec, 3),
             "l": [[[ra360(a), round(b, 4)] for a, b in seg] for seg in lines.get(f["id"], [])],
