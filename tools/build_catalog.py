@@ -6,6 +6,7 @@ Input (ThirdPartyData/, from d3-celestial by Olaf Frohn, BSD-3-Clause):
   starnames.json             designations and proper names keyed by HIP number
   constellations.json        IAU constellation names (incl. Korean) and label positions
   constellations.lines.json  constellation stick figures as RA/Dec polylines
+  messier.json               Messier objects (position, type, magnitude, size)
 
 Output (Starweave/Resources/):
   stars.json           [{"h":HIP,"r":RA deg,"d":Dec deg,"m":Vmag,"b":B-V,"n":name,"k":Korean name,"g":designation,"c":con}]
@@ -19,6 +20,16 @@ import pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC = ROOT / "ThirdPartyData"
 DST = ROOT / "Starweave" / "Resources"
+
+
+# Common Korean names of well-known Messier objects (descriptive names, not catalogue data).
+MESSIER_KO = {
+    "M1": "게 성운", "M8": "석호 성운", "M11": "들오리 성단", "M13": "헤라클레스자리 구상성단", "M16": "독수리 성운",
+    "M17": "오메가 성운", "M20": "삼렬 성운", "M27": "아령 성운", "M31": "안드로메다은하", "M33": "삼각형자리 은하",
+    "M42": "오리온 대성운", "M44": "벌집 성단", "M45": "플레이아데스 성단", "M51": "소용돌이 은하", "M57": "고리 성운",
+    "M64": "검은 눈 은하", "M81": "보데 은하", "M82": "시가 은하", "M97": "올빼미 성운", "M101": "바람개비 은하",
+    "M104": "솜브레로 은하", "M7": "프톨레마이오스 성단", "M6": "나비 성단", "M22": "궁수자리 구상성단",
+}
 
 
 def clean(s):
@@ -74,6 +85,26 @@ def main():
             "l": [[[ra360(a), round(b, 4)] for a, b in seg] for seg in lines.get(f["id"], [])],
         })
     (DST / "constellations.json").write_text(json.dumps(cout, ensure_ascii=False, separators=(",", ":")))
+    dso = []
+    for f in json.loads((SRC / "messier.json").read_text())["features"]:
+        p = f["properties"]
+        ra, dec = f["geometry"]["coordinates"]
+        try:
+            size = float(str(p.get("dim") or "0").split("x")[0])
+        except ValueError:
+            size = 0
+        rec = {"id": f["id"], "r": ra360(ra), "d": round(dec, 4), "m": p.get("mag") or 9, "t": p.get("type") or "",
+               "s": size, "e": p.get("alt") or ""}
+        if f["id"] in MESSIER_KO:
+            rec["k"] = MESSIER_KO[f["id"]]
+        dso.append(rec)
+    dso.sort(key=lambda r: r["m"])
+    (DST / "dsos.json").write_text(json.dumps(dso, ensure_ascii=False, separators=(",", ":")))
+    web = ROOT / "docs" / "data"
+    if web.is_dir():
+        for name in ("stars.json", "constellations.json", "dsos.json"):
+            (web / name).write_text((DST / name).read_text())
+    print(f"dsos: {len(dso)}")
     print(f"stars: {len(out)} ({sum(1 for r in out if 'n' in r)} named), constellations: {len(cout)}")
 
 

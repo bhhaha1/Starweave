@@ -14,7 +14,8 @@ const C = {
 // ---------------------------------------------------------------- state
 const S = {
   lines: true, conNames: true, starNames: true, horizon: true, meteors: true, camera: true,
-  limitMag: 5, cameraFov: 63, timeOffsetH: 0, manualFov: 70,
+  milkyWay: true, dsos: true, mountains: true,
+  limitMag: 5.5, cameraFov: 63, timeOffsetH: 0, manualFov: 70,
   mode: 'manual',              // 'sensor' | 'manual'
   manualAz: 180, manualAlt: 35,
   headingOffset: 0,            // user compass correction, degrees
@@ -25,16 +26,57 @@ const S = {
 const now = () => new Date(Date.now() + S.timeOffsetH * 3600000);
 
 // ---------------------------------------------------------------- catalog
-let stars = [], cons = [];
+let stars = [], cons = [], dsos = [], galactic = [];
 async function loadCatalog() {
   const [s, c] = await Promise.all([fetch('data/stars.json').then((r) => r.json()), fetch('data/constellations.json').then((r) => r.json())]);
   stars = s.map((x) => ({ ...x, j: A.unitVector(x.r, x.d), name: x.k || x.n || x.g || `HIP ${x.h}` }));
   cons = c.map((x) => ({ ...x, j: A.unitVector(x.r, x.d), lj: x.l.map((seg) => seg.map(([r, d]) => A.unitVector(r, d))) }));
+  try {
+    const d = await fetch('data/dsos.json').then((r) => r.json());
+    dsos = d.map((x) => ({ ...x, j: A.unitVector(x.r, x.d), name: x.k || x.e || x.id }));
+  } catch { dsos = []; }
+  galactic = galacticBand();
+  galDust = galacticDust();
+}
+
+// Fine "dust" of faint points concentrated toward the galactic plane — decoration that gives the band texture.
+let galDust = [];
+function galacticDust() {
+  let seed = 12345;
+  const rnd = () => ((seed = Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x9e3779b9 | 0) >>> 0) / 4294967296;
+  const out = [];
+  for (let k = 0; k < 2600; k++) {
+    const l = rnd() * 360;
+    const dl = ((l + 180) % 360) - 180;
+    const spread = 4 + 6 * Math.exp(-((dl / 45) ** 2));
+    const gauss = (rnd() + rnd() + rnd() - 1.5) * 1.4;
+    const b = gauss * spread;
+    if (rnd() > 0.35 + 0.65 * Math.exp(-((dl / 70) ** 2)) + 0.2) continue;
+    const g = [Math.cos(b * A.DEG) * Math.cos(l * A.DEG), Math.cos(b * A.DEG) * Math.sin(l * A.DEG), Math.sin(b * A.DEG)];
+    out.push({ j: A.mulMV(GAL_TO_EQ, g), a: 0.15 + rnd() * 0.35, r: 0.35 + rnd() * 0.45 });
+  }
+  return out;
+}
+
+// Milky Way as a band along the galactic equator. Galactic → equatorial (J2000) rotation (Hipparcos A_G transposed).
+const GAL_TO_EQ = [[-0.0548755604, 0.4941094279, -0.8676661490], [-0.8734370902, -0.4448296300, -0.1980763734], [-0.4838350155, 0.7469822445, 0.4559837762]];
+function galacticBand() {
+  const out = [];
+  for (let l = 0; l < 360; l += 2.5) {
+    const dl = ((l + 180) % 360) - 180;                                  // distance from the galactic centre
+    const glow = 0.22 + 0.78 * Math.exp(-((dl / 55) ** 2)) + 0.3 * Math.exp(-(((l - 75) / 22) ** 2)); // bright core + Cygnus
+    const width = 7 + 7 * Math.exp(-((dl / 45) ** 2));
+    for (const b of [-width * 0.35, 0, width * 0.35]) {
+      const g = [Math.cos(b * A.DEG) * Math.cos(l * A.DEG), Math.cos(b * A.DEG) * Math.sin(l * A.DEG), Math.sin(b * A.DEG)];
+      out.push({ j: A.mulMV(GAL_TO_EQ, g), glow: glow * (b === 0 ? 1 : 0.6), width: width * (b === 0 ? 0.75 : 0.55), core: b === 0 });
+    }
+  }
+  return out;
 }
 const conByAbbr = (a) => cons.find((c) => c.id === a);
 
 // ---------------------------------------------------------------- sky model (recomputed ~1/s)
-const M = { t: 0, lat: NaN, lon: NaN, star: [], conLines: [], conLabel: [], bodies: [], body: {}, radiant: {}, active: [], solarL: 0 };
+const M = { t: 0, lat: NaN, lon: NaN, dso: [], gal: [], star: [], conLines: [], conLabel: [], bodies: [], body: {}, radiant: {}, active: [], solarL: 0 };
 function updateModel(force) {
   const d = now();
   if (!force && Math.abs(d - M.t) < 1000 && M.lat === S.lat && M.lon === S.lon) return;
@@ -46,6 +88,9 @@ function updateModel(force) {
   M.star = stars.map((s) => A.refracted(A.mulMV(F, s.j)));
   M.conLines = cons.map((c) => c.lj.map((seg) => seg.map((v) => A.mulMV(F, v))));
   M.conLabel = cons.map((c) => A.mulMV(F, c.j));
+  M.dso = dsos.map((o) => A.refracted(A.mulMV(F, o.j)));
+  M.gal = galactic.map((g) => A.mulMV(F, g.j));
+  M.dust = galDust.map((g) => A.mulMV(F, g.j));
   M.bodies = A.bodies(jd, S.lat, lst);
   M.body = {};
   for (const b of M.bodies) M.body[b.id] = A.refracted(A.mulMV(H, b.eq));
@@ -62,6 +107,7 @@ function targetVector(t) {
   if (t.kind === 'body') return M.body[t.id];
   if (t.kind === 'con') { const i = cons.findIndex((c) => c.id === t.id); return i >= 0 ? M.conLabel[i] : null; }
   if (t.kind === 'shower') return M.radiant[t.id];
+  if (t.kind === 'dso') return M.dso[t.id];
   return null;
 }
 function targetTitle(t) {
@@ -69,6 +115,7 @@ function targetTitle(t) {
   if (t.kind === 'body') return M.bodies.find((b) => b.id === t.id)?.ko ?? t.id;
   if (t.kind === 'con') return conByAbbr(t.id)?.k ?? t.id;
   if (t.kind === 'shower') return A.showerById(t.id)?.ko ?? t.id;
+  if (t.kind === 'dso') return dsos[t.id].k || dsos[t.id].e || dsos[t.id].id;
   return '';
 }
 
@@ -234,8 +281,16 @@ function starColor(bv) {
   return [Math.min(1, r) * 255 | 0, Math.min(1, g) * 255 | 0, Math.min(1, b) * 255 | 0];
 }
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-function text(str, x, y, { size = 12, weight = 600, color = C.label, align = 'center', spacing = 0, shadow = true } = {}) {
+let placed = [];
+function text(str, x, y, { size = 12, weight = 600, color = C.label, align = 'center', spacing = 0, shadow = true, avoid = false } = {}) {
   ctx.font = `${weight} ${size}px ${FONT}`;
+  if (avoid) {
+    // Skip a label that would overlap one already drawn this frame (important labels are drawn first).
+    const w = ctx.measureText(str).width + spacing * str.length, h = size + 2;
+    const x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2, y0 = y - h / 2;
+    for (const r of placed) if (x0 < r[2] && x0 + w > r[0] && y0 < r[3] && y0 + h > r[1]) return false;
+    placed.push([x0, y0, x0 + w, y0 + h]);
+  }
   ctx.textAlign = align; ctx.textBaseline = 'middle';
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
   if (shadow) { ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 6; }
@@ -243,6 +298,7 @@ function text(str, x, y, { size = 12, weight = 600, color = C.label, align = 'ce
   ctx.fillText(str, x, y);
   ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  return true;
 }
 function dotAt(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
 function hexA(hex, a) {
@@ -255,15 +311,18 @@ function draw(time) {
   updateModel(false);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, Hh);
-  hits = [];
+  hits = []; placed = [];
   const P = makeProjector(currentRotation(), focal());
   const zoom = Math.max(1, 60 / P.vfov);
 
   if (S.cameraOn) { ctx.fillStyle = 'rgba(2,3,10,0.32)'; ctx.fillRect(0, 0, W, Hh); }
   else drawSkyBackground(P);
-  if (S.horizon) drawGround(P);
+  if (S.milkyWay && !S.cameraOn) drawMilkyWay(P);
   if (S.lines) drawConLines(P);
   drawStars(P, zoom);
+  if (S.dsos) drawDSOs(P, zoom);
+  if (S.horizon) drawGround(P);
+  if (S.horizon && S.mountains && !S.cameraOn) drawMountains(P);
   if (S.conNames) drawConNames(P);
   if (S.horizon) drawHorizon(P);
   drawBodies(P, zoom);
@@ -284,9 +343,106 @@ function drawSkyBackground(P) {
   const s0 = up[2] * P.f / l;                          // distance from centre to the horizon line
   const hx = P.cx + dir[0] * s0, hy = P.cy + dir[1] * s0;
   const g = ctx.createLinearGradient(hx, hy, hx + dir[0] * Hh * 1.2, hy + dir[1] * Hh * 1.2);
-  g.addColorStop(0, '#1a1a3a'); g.addColorStop(0.18, '#10122b'); g.addColorStop(0.6, '#080a1d'); g.addColorStop(1, '#04050f');
-  ctx.fillStyle = Number.isFinite(hx + hy) ? g : '#080a1d';
+  g.addColorStop(0, '#2c2150'); g.addColorStop(0.16, '#1b1640'); g.addColorStop(0.55, '#0e0c27'); g.addColorStop(1, '#060612');
+  ctx.fillStyle = Number.isFinite(hx + hy) ? g : '#0e0c27';
   ctx.fillRect(0, 0, W, Hh);
+}
+
+
+function drawMilkyWay(P) {
+  const ppd = P.f * A.DEG;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  M.gal.forEach((v, i) => {
+    const g0 = galactic[i];
+    const p = P.project(v);
+    const r = g0.width * ppd;
+    if (!p || !P.vis(p, r)) return;
+    const fade = v[2] < 0 ? 0.15 : Math.min(1, 0.45 + v[2] * 2.5);      // dimmer near the horizon (extinction)
+    const a = g0.glow * fade;
+    const grad = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
+    if (g0.core) {
+      grad.addColorStop(0, `rgba(214,200,240,${0.2 * a})`); grad.addColorStop(0.5, `rgba(160,150,220,${0.09 * a})`);
+    } else {
+      grad.addColorStop(0, `rgba(150,140,215,${0.09 * a})`); grad.addColorStop(0.5, `rgba(120,110,195,${0.04 * a})`);
+    }
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(p[0] - r, p[1] - r, r * 2, r * 2);
+  });
+  ctx.restore();
+  (M.dust || []).forEach((v, i) => {
+    if (v[2] < 0) return;
+    const p = P.project(v);
+    if (!P.vis(p, 2)) return;
+    const d = galDust[i];
+    ctx.fillStyle = `rgba(225,222,255,${d.a})`;
+    ctx.fillRect(p[0], p[1], d.r * 1.6, d.r * 1.6);
+  });
+}
+
+const DSO_KIND = (t) => (t === 'oc' ? '산개성단' : t === 'gc' ? '구상성단' : t === 'pn' ? '행성상성운' : t === 'snr' ? '초신성 잔해'
+  : ['en', 'rn', 'bn', 'sfr', 'dn', 'en+oc', 'oc+en'].includes(t) ? '성운' : t === 'as' || t === 'ds' ? '별 무리' : '은하');
+function drawDSOs(P, zoom) {
+  const ppd = P.f * A.DEG;
+  const magLimit = 6.5 + Math.log2(zoom) * 2;
+  dsos.forEach((o, i) => {
+    if (o.m > magLimit && !o.k) return;
+    const v = M.dso[i], p = P.project(v);
+    if (!P.vis(p, 30)) return;
+    const below = v[2] < 0;
+    const a = below ? 0.25 : 0.8;
+    const r = Math.max(5, Math.min(40, (o.s || 5) / 60 * ppd * 0.5));
+    const kind = DSO_KIND(o.t);
+    ctx.save();
+    ctx.strokeStyle = `rgba(222,178,255,${a})`; ctx.lineWidth = 1;
+    if (kind === '은하') {
+      ctx.beginPath(); ctx.ellipse(p[0], p[1], r, r * 0.45, -0.5, 0, Math.PI * 2); ctx.stroke();
+    } else if (kind === '성운' || kind === '초신성 잔해') {
+      const g = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r * 1.4);
+      g.addColorStop(0, `rgba(255,150,200,${a * 0.35})`); g.addColorStop(1, 'rgba(255,150,200,0)');
+      dotAt(p[0], p[1], r * 1.4, g);
+      ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.stroke();
+    } else if (kind === '구상성단') {
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p[0] - r, p[1]); ctx.lineTo(p[0] + r, p[1]); ctx.moveTo(p[0], p[1] - r); ctx.lineTo(p[0], p[1] + r); ctx.stroke();
+    } else if (kind === '행성상성운') {
+      ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(4, r * 0.6), 0, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.setLineDash([1.5, 3]); ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+    if (o.k || zoom > 1.6) {
+      text(o.k ? `${o.k}` : o.id, p[0], p[1] + r + 10, { size: 10.5, weight: 600, avoid: true, color: `rgba(222,178,255,${below ? 0.3 : 0.85})` });
+    }
+    hits.push({ t: { kind: 'dso', id: i }, p, pr: 2 });
+  });
+}
+
+// A quiet mountain ridge along the horizon (procedural, two layers for depth). Only drawn without the camera.
+function ridge(az, phase, amp) {
+  const r = az * A.DEG;
+  const h = 1.1 + 1.0 * Math.sin(r * 3 + 0.7 + phase) + 0.7 * Math.sin(r * 7 + 2.1 + phase * 2)
+    + 0.35 * Math.sin(r * 17 + 0.3 + phase) + 0.15 * Math.sin(r * 41 + 1.7 + phase * 3);
+  return Math.max(0.25, h * amp);
+}
+function drawMountains(P) {
+  for (const [phase, amp, fill, rim] of [[0, 2.2, '#171029', 'rgba(170,140,240,0.3)'], [2.4, 1.15, '#08060f', 'rgba(120,100,180,0.2)']]) {
+    const body = new Path2D(), edge = new Path2D();
+    let prev = null;
+    for (let az = 0; az <= 360; az += 1) {
+      const top = P.project(A.localVector(ridge(az, phase, amp), az));
+      const bot = P.project(A.localVector(-25, az));
+      if (top && bot && prev && P.vis(top, 300)) {
+        body.moveTo(...prev.top); body.lineTo(...top); body.lineTo(...bot); body.lineTo(...prev.bot); body.closePath();
+        edge.moveTo(...prev.top); edge.lineTo(...top);
+      }
+      prev = top && bot ? { top, bot } : null;
+    }
+    ctx.fillStyle = fill; ctx.fill(body);
+    ctx.strokeStyle = fill; ctx.lineWidth = 1; ctx.stroke(body); // hide seams between slices
+    ctx.strokeStyle = rim; ctx.lineWidth = 1; ctx.stroke(edge);
+  }
 }
 
 function drawGround(P) {
@@ -309,7 +465,7 @@ function drawGround(P) {
   if (Number.isFinite(hx + hy)) {
     const g = ctx.createLinearGradient(hx, hy, hx + down[0] * 220, hy + down[1] * 220);
     if (S.cameraOn) { g.addColorStop(0, 'rgba(10,8,20,0.15)'); g.addColorStop(1, 'rgba(4,5,12,0.55)'); }
-    else { g.addColorStop(0, 'rgba(32,22,38,0.92)'); g.addColorStop(0.25, 'rgba(12,11,22,0.96)'); g.addColorStop(1, 'rgba(4,5,10,0.98)'); }
+    else { g.addColorStop(0, 'rgba(22,15,34,0.96)'); g.addColorStop(0.3, 'rgba(9,7,17,0.98)'); g.addColorStop(1, 'rgba(4,3,9,1)'); }
     fill = g;
   }
   ctx.beginPath(); ctx.moveTo(...poly[0]); for (const p of poly.slice(1)) ctx.lineTo(...p); ctx.closePath();
@@ -375,7 +531,7 @@ function drawConNames(P) {
     const p = P.project(v);
     if (!P.vis(p, 0)) return;
     const below = v[2] < 0, on = cons[i].id === hl;
-    text(cons[i].k, p[0], p[1], { size: on ? 13 : 11, weight: on ? 700 : 500, spacing: 0.6,
+    text(cons[i].k, p[0], p[1], { size: on ? 13 : 11, weight: on ? 700 : 500, spacing: 0.6, avoid: !on,
       color: on ? C.lantern : `rgba(158,222,216,${below ? 0.25 : 0.7})` });
     hits.push({ t: { kind: 'con', id: cons[i].id }, p, pr: 3 });
   });
@@ -404,7 +560,7 @@ function drawStars(P, zoom) {
     if (r > 1.6 && !below) dotAt(p[0], p[1], r * 0.45, `rgba(255,255,255,${a})`); // hot white core
     if (s.m < 4.5) hits.push({ t: { kind: 'star', id: i }, p, pr: s.m });
     if (S.starNames && s.m < labelLimit && (s.k || s.n)) {
-      text(s.k || s.n, p[0] + r + 6, p[1] + 0.5, { size: 11.5, weight: 500, align: 'left',
+      text(s.k || s.n, p[0] + r + 6, p[1] + 0.5, { size: 11.5, weight: 500, align: 'left', avoid: true,
         color: `rgba(236,236,255,${below ? 0.3 : 0.82})` });
     }
   }
@@ -643,7 +799,7 @@ function openInfo(t) {
   updateModel(true);
   const v = targetVector(t);
   $('infoTitle').textContent = targetTitle(t);
-  $('infoKind').textContent = { star: '별', body: t.id === 'sun' ? '항성' : t.id === 'moon' ? '위성' : '행성', con: '별자리', shower: '유성우' }[t.kind];
+  $('infoKind').textContent = t.kind === 'dso' ? DSO_KIND(dsos[t.id].t) : { star: '별', body: t.id === 'sun' ? '항성' : t.id === 'moon' ? '위성' : '행성', con: '별자리', shower: '유성우' }[t.kind];
   let sub = '';
   const rows = [];
   if (v) {
@@ -667,6 +823,12 @@ function openInfo(t) {
     const c = conByAbbr(t.id);
     sub = c.n;
     rows.push(['약어', c.id], ['6등급까지 별', `${stars.filter((s) => s.c === c.id).length}개`]);
+  } else if (t.kind === 'dso') {
+    const o = dsos[t.id];
+    sub = [o.k ? o.e : null, o.id].filter(Boolean).join(' · ');
+    rows.push(['종류', DSO_KIND(o.t)], ['밝기', `${fmt(+o.m, 1)} 등급`]);
+    if (o.s) rows.push(['크기', `약 ${fmt(o.s)}′`]);
+    rows.push(['보는 방법', o.m < 5 ? '맨눈으로도 보여요 (어두운 곳)' : o.m < 8 ? '쌍안경이 있으면 좋아요' : '망원경이 필요해요']);
   } else if (t.kind === 'shower') {
     const sh = A.showerById(t.id), d = now(), l = A.solarLongitude(A.julianDay(d));
     const [w0, w1] = A.windowDates(sh, d);
@@ -714,6 +876,7 @@ function renderSearch() {
   for (const b of M.bodies) items.push({ t: { kind: 'body', id: b.id }, title: b.ko, detail: b.en, sym: b.id === 'sun' ? '☀' : b.id === 'moon' ? '☾' : '◉' });
   for (const sh of A.SHOWERS) items.push({ t: { kind: 'shower', id: sh.id }, title: sh.ko, detail: sh.en, sym: '⁂' });
   for (const c of cons) items.push({ t: { kind: 'con', id: c.id }, title: c.k, detail: c.n, sym: '⋰' });
+  dsos.forEach((o, i) => items.push({ t: { kind: 'dso', id: i }, title: o.k || o.e || o.id, detail: [o.id, o.k ? o.e : null, DSO_KIND(o.t)].filter(Boolean).join(' · '), sym: '◌' }));
   stars.forEach((s, i) => { if (s.k || s.n) items.push({ t: { kind: 'star', id: i }, title: s.name, detail: [s.n, s.g].filter(Boolean).join(' · '), sym: '✧' }); });
   const list = $('searchList');
   list.innerHTML = '';
@@ -763,7 +926,7 @@ $('timeNow').onclick = () => { S.timeOffsetH = 0; syncSettings(); refreshHud(); 
 $('chipOffset').onclick = () => { S.headingOffset = 0; refreshHud(); };
 
 const bind = (id, key) => $(id).addEventListener('change', (e) => { S[key] = e.target.checked; refreshHud(); });
-bind('optLines', 'lines'); bind('optConNames', 'conNames'); bind('optStarNames', 'starNames'); bind('optHorizon', 'horizon'); bind('optMeteors', 'meteors');
+bind('optLines', 'lines'); bind('optConNames', 'conNames'); bind('optStarNames', 'starNames'); bind('optHorizon', 'horizon'); bind('optMeteors', 'meteors'); bind('optMilky', 'milkyWay'); bind('optDso', 'dsos'); bind('optMountains', 'mountains');
 $('optCamera').addEventListener('change', async (e) => {
   S.camera = e.target.checked;
   if (S.camera && S.mode === 'sensor') await startCamera(); else stopCamera();

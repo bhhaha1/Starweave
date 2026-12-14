@@ -81,7 +81,7 @@
 <section id="sheetSearch" class="sheet tall" hidden>
   <div class="grabber"></div>
   <div class="sheet-head"><h2>찾기</h2><button class="close">닫기</button></div>
-  <input id="searchInput" type="search" placeholder="별, 행성, 별자리, 유성우" autocomplete="off">
+  <input id="searchInput" type="search" placeholder="별, 행성, 별자리, 성운, 유성우" autocomplete="off">
   <ul id="searchList" class="list"></ul>
 </section>
 
@@ -102,12 +102,15 @@
     <label class="switch"><span>별 이름</span><input type="checkbox" id="optStarNames" checked><i></i></label>
     <label class="switch"><span>지평선과 방위</span><input type="checkbox" id="optHorizon" checked><i></i></label>
     <label class="switch"><span>유성우 복사점과 유성</span><input type="checkbox" id="optMeteors" checked><i></i></label>
+    <label class="switch"><span>은하수</span><input type="checkbox" id="optMilky" checked><i></i></label>
+    <label class="switch"><span>성운 · 성단 · 은하</span><input type="checkbox" id="optDso" checked><i></i></label>
+    <label class="switch"><span>산 능선 (카메라를 껐을 때)</span><input type="checkbox" id="optMountains" checked><i></i></label>
     <label class="switch"><span>카메라 화면 겹치기</span><input type="checkbox" id="optCamera" checked><i></i></label>
   </div>
   <div class="section-title">조절</div>
   <div class="group">
     <div class="slider"><div class="label-row"><span>가장 어두운 별</span><span id="magText"></span></div>
-      <input type="range" id="optMag" min="2" max="6.5" step="0.5" value="5">
+      <input type="range" id="optMag" min="2" max="6.5" step="0.5" value="5.5">
       <div class="hint">도시에서는 3~4, 시골 맑은 밤은 6</div></div>
     <div class="slider"><div class="label-row"><span>카메라 배율 맞추기</span><span id="fovText"></span></div>
       <input type="range" id="optFov" min="40" max="85" step="1" value="63">
@@ -116,7 +119,7 @@
       <input type="range" id="optTime" min="-24" max="24" step="0.25" value="0"></div>
   </div>
   <button id="optManual" class="text-button left">손으로 둘러보기로 바꾸기</button>
-  <p class="fine">별 ESA Hipparcos 목록(1997) · 별 이름과 별자리 선 d3-celestial © Olaf Frohn (BSD-3) · 행성 JPL Standish 근사 궤도요소 · 달 천문연감 저정밀 식 · 유성우 IMO 달력 형식 대표값 · 글꼴 Pretendard (SIL OFL)</p>
+  <p class="fine">별 ESA Hipparcos 목록(1997) · 별 이름과 별자리 선 d3-celestial © Olaf Frohn (BSD-3) · 행성 JPL Standish 근사 궤도요소 · 달 천문연감 저정밀 식 · 메시에 천체 d3-celestial · 유성우 IMO 달력 형식 대표값 · 글꼴 Pretendard (SIL OFL)</p>
 </section>
 
 <script type="module" src="app.js"></script>
