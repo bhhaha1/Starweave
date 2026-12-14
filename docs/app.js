@@ -881,7 +881,7 @@ function openInfo(t) {
   }
   if (t.kind === 'star') {
     const s = stars[t.id];
-    sub = [s.k ? s.n : null, s.g].filter(Boolean).join(' · ');
+    sub = [s.a, s.k ? s.n : null, s.g].filter(Boolean).join(' · ');
     rows.push(['겉보기 등급', fmt(s.m, 2)]);
     if (conByAbbr(s.c)) rows.push(['별자리', conByAbbr(s.c).k]);
     rows.push(['목록 번호', `HIP ${s.h}`]);
@@ -946,14 +946,16 @@ function renderSearch() {
   updateModel(true);
   const q = $('searchInput').value.trim().toLowerCase();
   const items = [];
-  for (const b of M.bodies) items.push({ t: { kind: 'body', id: b.id }, title: b.ko, detail: b.en, sym: b.id === 'sun' ? '☀' : b.id === 'moon' ? '☾' : '◉' });
+  // Everyday Korean names, searchable only.
+  const ALIAS = { body: { venus: '샛별 개밥바라기' }, con: { UMa: '북두칠성', UMi: '작은북두칠성' }, dso: { M45: '좀생이별' } };
+  for (const b of M.bodies) items.push({ t: { kind: 'body', id: b.id }, title: b.ko, detail: b.en, extra: ALIAS.body[b.id], sym: b.id === 'sun' ? '☀' : b.id === 'moon' ? '☾' : '◉' });
   for (const sh of A.SHOWERS) items.push({ t: { kind: 'shower', id: sh.id }, title: sh.ko, detail: sh.en, sym: '⁂' });
-  for (const c of cons) items.push({ t: { kind: 'con', id: c.id }, title: c.k, detail: c.n, sym: '⋰' });
-  dsos.forEach((o, i) => items.push({ t: { kind: 'dso', id: i }, title: o.k || o.e || o.id, detail: [o.id, o.k ? o.e : null, DSO_KIND(o.t)].filter(Boolean).join(' · '), sym: '◌' }));
-  stars.forEach((s, i) => { if (s.k || s.n) items.push({ t: { kind: 'star', id: i }, title: s.name, detail: [s.n, s.g].filter(Boolean).join(' · '), sym: '✧' }); });
+  for (const c of cons) items.push({ t: { kind: 'con', id: c.id }, title: c.k, detail: c.n, extra: ALIAS.con[c.id], sym: '⋰' });
+  dsos.forEach((o, i) => items.push({ t: { kind: 'dso', id: i }, title: o.k || o.e || o.id, detail: [o.id, o.k ? o.e : null, DSO_KIND(o.t)].filter(Boolean).join(' · '), extra: ALIAS.dso[o.id], sym: '◌' }));
+  stars.forEach((s, i) => { if (s.k || s.n) items.push({ t: { kind: 'star', id: i }, title: s.name, detail: [s.a, s.n, s.g].filter(Boolean).join(' · '), sym: '✧' }); });
   const list = $('searchList');
   list.innerHTML = '';
-  items.filter((x) => !q || x.title.toLowerCase().includes(q) || x.detail.toLowerCase().includes(q)).slice(0, 150).forEach((x) => {
+  items.filter((x) => !q || x.title.toLowerCase().includes(q) || x.detail.toLowerCase().includes(q) || (x.extra || '').includes(q)).slice(0, 150).forEach((x) => {
     const v = targetVector(x.t);
     const el = li(x.sym, x.title, x.detail, v ? (v[2] >= 0 ? '떠 있음' : '지평선 아래') : '', v && v[2] >= 0 ? 'up' : null);
     el.addEventListener('click', () => { S.guide = x.t; closeSheets(); refreshHud(); });

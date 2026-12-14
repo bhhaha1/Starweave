@@ -9,7 +9,7 @@ Input (ThirdPartyData/, from d3-celestial by Olaf Frohn, BSD-3-Clause):
   messier.json               Messier objects (position, type, magnitude, size)
 
 Output (Starweave/Resources/):
-  stars.json           [{"h":HIP,"r":RA deg,"d":Dec deg,"m":Vmag,"b":B-V,"n":name,"k":Korean name,"g":designation,"c":con}]
+  stars.json           [{"h":HIP,"r":RA deg,"d":Dec deg,"m":Vmag,"b":B-V,"n":name,"k":Korean name,"a":Korean aliases,"g":designation,"c":con}]
   constellations.json  [{"id":"And","n":"Andromeda","k":"안드로메다자리","r":..,"d":..,"l":[[[ra,dec],...],...]}]
 
 Usage: python3 tools/build_catalog.py
@@ -23,6 +23,16 @@ DST = ROOT / "Starweave" / "Resources"
 
 
 # Common Korean names of well-known Messier objects (descriptive names, not catalogue data).
+# Common Korean names that the name list lacks. KO_PRIMARY replaces the shown name (the list's name becomes an
+# alias); KO_ALIAS only adds search words.
+KO_PRIMARY = {11767: "북극성"}  # Polaris
+KO_ALIAS = {
+    91262: "직녀성 직녀별",       # Vega
+    97649: "견우성 견우별",       # Altair
+    30438: "노인성 남극노인성",   # Canopus
+    32349: "천랑성",              # Sirius
+}
+
 MESSIER_KO = {
     "M1": "게 성운", "M8": "석호 성운", "M11": "들오리 성단", "M13": "헤라클레스자리 구상성단", "M16": "독수리 성운",
     "M17": "오메가 성운", "M20": "삼렬 성운", "M27": "아령 성운", "M31": "안드로메다은하", "M33": "삼각형자리 은하",
@@ -62,6 +72,13 @@ def main():
                 rec["n"] = clean(nm["name"])
             if clean(nm.get("ko")):
                 rec["k"] = clean(nm["ko"])
+        if hip in KO_PRIMARY:
+            if rec.get("k"):
+                rec["a"] = rec["k"]
+            rec["k"] = KO_PRIMARY[hip]
+        if hip in KO_ALIAS:
+            rec["a"] = (rec.get("a", "") + " " + KO_ALIAS[hip]).strip()
+        if nm:
             desig = clean(nm.get("bayer")) or clean(nm.get("flam"))
             if desig and con:
                 rec["g"] = f"{desig} {con}"
