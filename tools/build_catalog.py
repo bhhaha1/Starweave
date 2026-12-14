@@ -27,10 +27,31 @@ DST = ROOT / "Starweave" / "Resources"
 # alias); KO_ALIAS only adds search words.
 KO_PRIMARY = {11767: "북극성"}  # Polaris
 KO_ALIAS = {
-    91262: "직녀성 직녀별",       # Vega
-    97649: "견우성 견우별",       # Altair
-    30438: "노인성 남극노인성",   # Canopus
+    91262: "직녀성 · 직녀별",       # Vega
+    97649: "견우성 · 견우별",       # Altair
+    30438: "노인성 · 남극노인성",   # Canopus
     32349: "천랑성",              # Sirius
+}
+
+# Korean readings for named stars the name list leaves without one.
+KO_FILL = {
+    "Men": "멘", "KeKouan": "케코우안", "Imai": "이마이", "Rutilicus": "루틸리쿠스", "Paikauhale": "파이카우할레",
+    "Choo": "추", "Ke Kwan": "케콴", "Sinistra": "시니스트라", "Labr": "라브르", "Grafias": "그라피아스",
+    "Angetenar": "안게테나르", "Manubrij": "마누브리", "Yen": "옌", "Propus": "프로푸스", "Markab": "마르카브",
+    "Tarazed": "타라제드", "Nembus": "넴부스", "Gudja": "구자", "Wei": "웨이", "Guniibuu": "구니부",
+    "Apami-Atsa": "아파미아차", "Bidelman's Helium Variable Star": "비델먼 헬륨 변광성", "Terebellum": "테레벨룸",
+    "Kastra": "카스트라", "Museida": "무세이다", "Alava": "알라바", "Markeb": "마르케브", "Nash": "나시",
+    "Arm": "아름", "Polaris Galacticus Borealis": "은하 북극 별", "Okul": "오쿨", "Becklin's Star": "베클린 별",
+    "Ruchba": "루크바", "Muscida": "무스키다",
+}
+
+# Everyday Korean names for asterisms, added to each member star as search words.
+ASTERISMS = {
+    "북두칠성": [54061, 53910, 58001, 59774, 62956, 65378, 67301],   # Big Dipper
+    "삼태성 · 오리온 허리띠": [26727, 26311, 25930],                  # Orion's belt
+    "여름철 대삼각형": [91262, 102098, 97649],
+    "겨울철 대삼각형": [32349, 37279, 27989],
+    "봄철 대삼각형": [69673, 65474, 57632],
 }
 
 MESSIER_KO = {
@@ -39,6 +60,10 @@ MESSIER_KO = {
     "M42": "오리온 대성운", "M44": "벌집 성단", "M45": "플레이아데스 성단", "M51": "소용돌이 은하", "M57": "고리 성운",
     "M64": "검은 눈 은하", "M81": "보데 은하", "M82": "시가 은하", "M97": "올빼미 성운", "M101": "바람개비 은하",
     "M104": "솜브레로 은하", "M7": "프톨레마이오스 성단", "M6": "나비 성단", "M22": "궁수자리 구상성단",
+    "M24": "궁수자리 별구름", "M83": "남쪽 바람개비 은하", "M94": "고양이 눈 은하", "M63": "해바라기 은하",
+    "M87": "처녀자리 A 은하", "M77": "고래자리 A 은하", "M102": "방추 은하", "M76": "작은 아령 성운",
+    "M73": "네 별 무리", "M4": "전갈자리 구상성단", "M15": "페가수스자리 구상성단", "M3": "사냥개자리 구상성단",
+    "M35": "쌍둥이자리 산개성단", "M41": "큰개자리 산개성단", "M39": "백조자리 산개성단",
 }
 
 
@@ -76,8 +101,13 @@ def main():
             if rec.get("k"):
                 rec["a"] = rec["k"]
             rec["k"] = KO_PRIMARY[hip]
+        if rec.get("n") and not rec.get("k") and rec["n"] in KO_FILL:
+            rec["k"] = KO_FILL[rec["n"]]
+        extra = [w for w, hips in ASTERISMS.items() if hip in hips]
+        if extra:
+            rec["a"] = " · ".join(filter(None, [rec.get("a")] + extra))
         if hip in KO_ALIAS:
-            rec["a"] = (rec.get("a", "") + " " + KO_ALIAS[hip]).strip()
+            rec["a"] = " · ".join(filter(None, [rec.get("a"), KO_ALIAS[hip]]))
         if nm:
             desig = clean(nm.get("bayer")) or clean(nm.get("flam"))
             if desig and con:
