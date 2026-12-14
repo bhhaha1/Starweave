@@ -129,6 +129,26 @@ enum SolarSystem {
         return result
     }
 
+    /// Geocentric ecliptic longitude of the Sun, degrees, J2000 equinox (the "solar longitude"
+    /// used by meteor-shower calendars).
+    static func solarLongitude(jd: Double) -> Double {
+        let earth = heliocentric("earth", t: AstroMath.centuries(jd))
+        return AstroMath.normalizeDegrees(atan2(-earth.y, -earth.x) / AstroMath.deg)
+    }
+
+    /// The moment the solar longitude equals `lambda`, searched from a guess within a few months.
+    static func date(forSolarLongitude lambda: Double, near guess: Date) -> Date {
+        var jd = AstroMath.julianDay(guess)
+        for _ in 0..<6 {
+            var d = (lambda - solarLongitude(jd: jd)).truncatingRemainder(dividingBy: 360)
+            if d > 180 { d -= 360 }
+            if d <= -180 { d += 360 }
+            jd += d / 0.98565
+            if abs(d) < 1e-5 { break }
+        }
+        return Date(timeIntervalSince1970: (jd - 2440587.5) * 86400)
+    }
+
     /// Topocentric Moon direction (equator of date) and distance.
     private static func moonTopocentric(t: Double, latitudeDeg: Double, lstDeg: Double) -> (direction: SIMD3<Double>, distanceKm: Double) {
         let d = AstroMath.deg

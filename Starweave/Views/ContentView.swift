@@ -39,6 +39,9 @@ struct ContentView: View {
                 .presentationDetents([.fraction(0.38), .medium])
                 .presentationBackground(.ultraThinMaterial)
         }
+        .sheet(isPresented: $state.showShowers) {
+            ShowerSheet(model: model, state: state)
+        }
         .sheet(isPresented: $state.showSearch) {
             SearchSheet(model: model, state: state)
         }
@@ -116,11 +119,23 @@ struct ContentView: View {
                 Spacer()
                 VStack(spacing: 10) {
                     roundButton("magnifyingglass") { state.showSearch = true }
+                    roundButton("sparkles") { state.showShowers = true }
                     roundButton("slider.horizontal.3") { state.showSettings = true }
                     roundButton(state.redNightMode ? "eye.fill" : "eye") { state.redNightMode.toggle() }
                 }
             }
             Spacer()
+            if state.showMeteors, let active = activeShowerNames {
+                Button {
+                    state.showShowers = true
+                } label: {
+                    Label(active, systemImage: "sparkles")
+                        .font(.system(.footnote, design: .rounded).weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Theme.panel, in: Capsule())
+                }
+                .foregroundStyle(Theme.lantern)
+            }
             if let guide = state.guideTarget {
                 HStack {
                     Image(systemName: "location.north.line.fill")
@@ -152,6 +167,17 @@ struct ContentView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 12)
+    }
+
+    /// "쌍둥이자리 유성우 활동 중" when any shower is in its activity window.
+    private var activeShowerNames: String? {
+        let l = SolarSystem.solarLongitude(jd: AstroMath.julianDay(state.now))
+        let active = MeteorShower.all
+            .filter { $0.isActive(solarLongitude: l) }
+            .sorted { $0.estimatedZHR(solarLongitude: l) > $1.estimatedZHR(solarLongitude: l) }
+        guard let top = active.first else { return nil }
+        let extra = active.count > 1 ? " 외 \(active.count - 1)개" : ""
+        return "\(top.nameKo)\(extra) 활동 중"
     }
 
     private var statusPill: some View {

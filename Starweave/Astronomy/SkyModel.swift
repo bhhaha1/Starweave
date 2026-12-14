@@ -6,6 +6,7 @@ enum SkyTarget: Hashable {
     case star(Int)          // index into catalog.stars
     case body(String)       // "sun", "moon", "mars", …
     case constellation(String)
+    case shower(String)     // meteor-shower radiant, IMO code
 }
 
 /// Turns the catalog into local (north, west, up) vectors for a time and place.
@@ -18,6 +19,11 @@ final class SkyModel {
     private(set) var constellationLabels: [SIMD3<Double>] = []
     private(set) var bodies: [SolarSystem.Body] = []
     private(set) var bodyLocal: [String: SIMD3<Double>] = [:]
+    /// Radiant of every shower in local coordinates, keyed by IMO code.
+    private(set) var radiantLocal: [String: SIMD3<Double>] = [:]
+    /// Showers inside their activity window right now, with estimated ZHR.
+    private(set) var activeShowers: [(shower: MeteorShower, zhr: Double)] = []
+    private(set) var solarLongitude = 0.0
     private(set) var date = Date.distantPast
     private(set) var latitude = 0.0
     private(set) var longitude = 0.0
@@ -50,6 +56,18 @@ final class SkyModel {
             local[b.id] = AstroMath.refracted(horizon * b.equatorialOfDate)
         }
         bodyLocal = local
+
+        solarLongitude = SolarSystem.solarLongitude(jd: jd)
+        var radiants: [String: SIMD3<Double>] = [:]
+        for sh in MeteorShower.all {
+            radiants[sh.id] = full * sh.radiantJ2000
+        }
+        radiantLocal = radiants
+        let l = solarLongitude
+        activeShowers = MeteorShower.all
+            .filter { $0.isActive(solarLongitude: l) }
+            .map { (shower: $0, zhr: $0.estimatedZHR(solarLongitude: l)) }
+            .sorted { $0.zhr > $1.zhr }
     }
 
     func body(_ id: String) -> SolarSystem.Body? {
@@ -63,6 +81,7 @@ final class SkyModel {
         case .constellation(let id):
             guard let i = catalog.constellations.firstIndex(where: { $0.id == id }), i < constellationLabels.count else { return nil }
             return constellationLabels[i]
+        case .shower(let id): return radiantLocal[id]
         }
     }
 
@@ -71,6 +90,7 @@ final class SkyModel {
         case .star(let i): return catalog.stars[i].displayName
         case .body(let id): return body(id)?.nameKo ?? id
         case .constellation(let id): return catalog.constellation(abbreviation: id)?.nameKo ?? id
+        case .shower(let id): return MeteorShower.shower(id: id)?.nameKo ?? id
         }
     }
 }

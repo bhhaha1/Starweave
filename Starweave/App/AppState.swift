@@ -8,6 +8,7 @@ final class AppState {
     var showConstellationNames = true
     var showStarNames = true
     var showHorizon = true
+    var showMeteors = true
     var redNightMode = false
     var useCamera = true
     /// Faintest magnitude drawn.
@@ -21,6 +22,7 @@ final class AppState {
     var guideTarget: SkyTarget?
     var showSearch = false
     var showSettings = false
+    var showShowers = false
 
     var now: Date { Date().addingTimeInterval(timeOffsetHours * 3600) }
 }

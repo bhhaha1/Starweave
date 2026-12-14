@@ -90,6 +90,7 @@ struct SkyRenderer {
         if state.showConstellationNames { drawConstellationNames(&ctx) }
         if state.showHorizon { drawHorizon(&ctx) }
         drawBodies(&ctx, zoom: zoom)
+        if state.showMeteors { drawShowers(&ctx) }
         if let sel = state.selection { drawSelection(&ctx, target: sel) }
         if let guide = state.guideTarget { drawGuide(&ctx, target: guide) }
     }
@@ -252,6 +253,49 @@ struct SkyRenderer {
                 .foregroundColor(Theme.lantern.opacity(below ? 0.4 : 1))
             ctx.draw(label, at: CGPoint(x: p.x + r + 6, y: p.y - 1), anchor: .leading)
             hits.add(.body(body.id), at: p, priority: -2)
+        }
+    }
+
+    /// Radiant markers for active showers and illustrative meteors streaming out of them.
+    private func drawShowers(_ ctx: inout GraphicsContext) {
+        for (shower, zhr) in model.activeShowers {
+            guard let radiant = model.radiantLocal[shower.id] else { continue }
+            let below = radiant.z < 0
+
+            // Meteors appear only while the radiant is up (or just below the horizon).
+            if radiant.z > sin(-10 * AstroMath.deg) {
+                for m in MeteorField.meteors(showerID: shower.id, radiant: radiant, zhr: zhr,
+                                             speedKmS: shower.speed, time: time) {
+                    guard m.head.z > 0, let seg = projector.segment(m.tail, m.head),
+                          projector.isVisible(seg.1, margin: 200) else { continue }
+                    var streak = Path()
+                    streak.move(to: seg.0)
+                    streak.addLine(to: seg.1)
+                    ctx.stroke(streak,
+                               with: .linearGradient(Gradient(colors: [Color.white.opacity(0), Color.white.opacity(m.brightness)]),
+                                                     startPoint: seg.0, endPoint: seg.1),
+                               style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    let h: CGFloat = 2.2
+                    ctx.fill(Path(ellipseIn: CGRect(x: seg.1.x - h, y: seg.1.y - h, width: h * 2, height: h * 2)),
+                             with: .color(Color(red: 1, green: 0.97, blue: 0.85).opacity(m.brightness)))
+                }
+            }
+
+            guard let p = projector.project(radiant), projector.isVisible(p) else { continue }
+            var burst = Path()
+            for k in 0..<8 {
+                let a = CGFloat(k) * .pi / 4
+                let inner: CGFloat = 5, outer: CGFloat = k % 2 == 0 ? 13 : 9
+                burst.move(to: CGPoint(x: p.x + inner * cos(a), y: p.y + inner * sin(a)))
+                burst.addLine(to: CGPoint(x: p.x + outer * cos(a), y: p.y + outer * sin(a)))
+            }
+            ctx.stroke(burst, with: .color(Theme.lantern.opacity(below ? 0.35 : 0.95)),
+                       style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            let label = Text(shower.nameKo)
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .foregroundColor(Theme.lantern.opacity(below ? 0.4 : 0.95))
+            ctx.draw(label, at: CGPoint(x: p.x, y: p.y + 24))
+            hits.add(.shower(shower.id), at: p, priority: -1)
         }
     }
 
