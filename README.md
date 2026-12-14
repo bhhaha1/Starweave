@@ -72,6 +72,9 @@ tools/
 - 달: *Astronomical Almanac*의 저정밀 달 위치식
 - 메시에 천체(성운·성단·은하 110개): d3-celestial `messier.json` (BSD-3). 한국어 이름은 널리 쓰이는 이름을 직접 붙였습니다.
 - 은하수: 은하 좌표계 변환(Hipparcos 행렬)으로 은하 적도를 따라 그린 빛 띠와, 무작위로 뿌린 장식용 점입니다. 실제 밝기 지도는 아닙니다.
+- 별자리 그림(85개, 웹판): **Stellarium** 'modern' 하늘 문화의 그림, 작가 Johan Meuris, **Free Art License 1.3**
+  (https://artlibre.org/licence/lal/en/). 원본 PNG를 연보라색으로 물들이고 검은 배경을 투명하게 바꿔 WebP로 변환했습니다.
+  바꾼 그림도 같은 Free Art License로 배포합니다 — `docs/art/LICENSE.md`. 고물자리·뱀자리·돛자리는 원본에 그림이 없습니다.
 - 웹 글꼴: Pretendard (SIL Open Font License 1.1, `docs/fonts/LICENSE-Pretendard.txt`) — 앱에서 쓰는 글자만 남긴 부분 글꼴
 - 유성우: IMO(국제유성기구) 유성우 달력 형식의 대표값(태양 황경으로 적은 극대·활동 기간, 극대 때 복사점, ZHR, 속도).
   표의 값은 웹에서 새로 받아 온 것이 아니라 작성자가 알고 있던 대표값을 옮긴 것이므로, 출시 전에 그해 IMO 달력

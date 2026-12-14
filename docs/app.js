@@ -14,7 +14,7 @@ const C = {
 // ---------------------------------------------------------------- state
 const S = {
   lines: true, conNames: true, starNames: true, horizon: true, meteors: true, camera: true,
-  milkyWay: true, dsos: true, mountains: true,
+  milkyWay: true, dsos: true, mountains: true, art: true,
   limitMag: 5.5, cameraFov: 63, timeOffsetH: 0, manualFov: 70,
   mode: 'manual',              // 'sensor' | 'manual'
   manualAz: 180, manualAlt: 35,
@@ -26,7 +26,7 @@ const S = {
 const now = () => new Date(Date.now() + S.timeOffsetH * 3600000);
 
 // ---------------------------------------------------------------- catalog
-let stars = [], cons = [], dsos = [], galactic = [];
+let stars = [], cons = [], dsos = [], galactic = [], arts = [];
 async function loadCatalog() {
   const [s, c] = await Promise.all([fetch('data/stars.json').then((r) => r.json()), fetch('data/constellations.json').then((r) => r.json())]);
   stars = s.map((x) => ({ ...x, j: A.unitVector(x.r, x.d), name: x.k || x.n || x.g || `HIP ${x.h}` }));
@@ -37,6 +37,15 @@ async function loadCatalog() {
   } catch { dsos = []; }
   galactic = galacticBand();
   galDust = galacticDust();
+  try {
+    const a = await fetch('data/art.json').then((r) => r.json());
+    arts = a.map((x) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = x.file;
+      return { ...x, img, j: x.a.map((an) => A.unitVector(an.r, an.d)) };
+    });
+  } catch { arts = []; }
 }
 
 // Fine "dust" of faint points concentrated toward the galactic plane — decoration that gives the band texture.
@@ -91,6 +100,7 @@ function updateModel(force) {
   M.dso = dsos.map((o) => A.refracted(A.mulMV(F, o.j)));
   M.gal = galactic.map((g) => A.mulMV(F, g.j));
   M.dust = galDust.map((g) => A.mulMV(F, g.j));
+  M.art = arts.map((x) => x.j.map((v) => A.mulMV(F, v)));
   M.bodies = A.bodies(jd, S.lat, lst);
   M.body = {};
   for (const b of M.bodies) M.body[b.id] = A.refracted(A.mulMV(H, b.eq));
@@ -318,6 +328,7 @@ function draw(time) {
   if (S.cameraOn) { ctx.fillStyle = 'rgba(2,3,10,0.32)'; ctx.fillRect(0, 0, W, Hh); }
   else drawSkyBackground(P);
   if (S.milkyWay && !S.cameraOn) drawMilkyWay(P);
+  if (S.art) drawArt(P);
   if (S.lines) drawConLines(P);
   drawStars(P, zoom);
   if (S.dsos) drawDSOs(P, zoom);
@@ -348,6 +359,44 @@ function drawSkyBackground(P) {
   ctx.fillRect(0, 0, W, Hh);
 }
 
+
+// Constellation illustrations (Stellarium "modern" sky culture, art by Johan Meuris, Free Art License).
+// Each image carries three anchor stars; the affine map image → screen is fixed by their projected positions.
+function drawArt(P) {
+  const hl = highlightCon();
+  arts.forEach((art, i) => {
+    if (!art.img.complete || !art.img.naturalWidth) return;
+    const loc = M.art[i];
+    if (!loc) return;
+    const pts = loc.map((v) => P.project(v));
+    if (pts.some((p) => !p)) return;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const span = Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys);
+    if (Math.max(...xs) < -span || Math.min(...xs) > W + span || Math.max(...ys) < -span || Math.min(...ys) > Hh + span) return;
+    if (span > Math.max(W, Hh) * 6) return; // too close to the edge of the projection: would be wildly stretched
+    // Solve u = a·x + c·y + e, v = b·x + d·y + f through the three anchors.
+    const [p0, p1, p2] = art.a;
+    const det = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
+    if (Math.abs(det) < 1e-6) return;
+    const solve = (u0, u1, u2) => {
+      const a = ((u1 - u0) * (p2.y - p0.y) - (u2 - u0) * (p1.y - p0.y)) / det;
+      const c = ((u2 - u0) * (p1.x - p0.x) - (u1 - u0) * (p2.x - p0.x)) / det;
+      return [a, c, u0 - a * p0.x - c * p0.y];
+    };
+    const [a, c, e] = solve(xs[0], xs[1], xs[2]);
+    const [b, d, f] = solve(ys[0], ys[1], ys[2]);
+    const up = (loc[0][2] + loc[1][2] + loc[2][2]) / 3;
+    const on = art.con === hl;
+    let alpha = on ? 0.6 : S.cameraOn ? 0.26 : 0.2;
+    if (up < 0) alpha *= 0.35;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.setTransform(dpr * a, dpr * b, dpr * c, dpr * d, dpr * e, dpr * f);
+    ctx.drawImage(art.img, 0, 0, art.w, art.h);
+    ctx.restore();
+  });
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
 
 function drawMilkyWay(P) {
   const ppd = P.f * A.DEG;
@@ -926,7 +975,7 @@ $('timeNow').onclick = () => { S.timeOffsetH = 0; syncSettings(); refreshHud(); 
 $('chipOffset').onclick = () => { S.headingOffset = 0; refreshHud(); };
 
 const bind = (id, key) => $(id).addEventListener('change', (e) => { S[key] = e.target.checked; refreshHud(); });
-bind('optLines', 'lines'); bind('optConNames', 'conNames'); bind('optStarNames', 'starNames'); bind('optHorizon', 'horizon'); bind('optMeteors', 'meteors'); bind('optMilky', 'milkyWay'); bind('optDso', 'dsos'); bind('optMountains', 'mountains');
+bind('optLines', 'lines'); bind('optConNames', 'conNames'); bind('optStarNames', 'starNames'); bind('optHorizon', 'horizon'); bind('optMeteors', 'meteors'); bind('optMilky', 'milkyWay'); bind('optArt', 'art'); bind('optDso', 'dsos'); bind('optMountains', 'mountains');
 $('optCamera').addEventListener('change', async (e) => {
   S.camera = e.target.checked;
   if (S.camera && S.mode === 'sensor') await startCamera(); else stopCamera();
