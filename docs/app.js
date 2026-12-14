@@ -14,7 +14,7 @@ const C = {
 // ---------------------------------------------------------------- state
 const S = {
   lines: true, conNames: true, starNames: true, horizon: true, meteors: true, camera: true,
-  milkyWay: true, dsos: true, mountains: true, art: true, artLevel: 0.25,
+  milkyWay: true, dsos: true, mountains: true, art: true, artLevel: 0.2, camLevel: 1,
   limitMag: 5.5, cameraFov: 63, timeOffsetH: 0, manualFov: 70,
   mode: 'manual',              // 'sensor' | 'manual'
   manualAz: 180, manualAlt: 35,
@@ -132,7 +132,7 @@ function targetTitle(t) {
 // ---------------------------------------------------------------- orientation
 // Device frame (W3C): x right, y up the screen, z out of the screen. Back camera looks along −z.
 // W3C deviceorientation: v_earth = Rz(α)·Rx(β)·Ry(γ)·v_device, earth = (east, north, up).
-const O = { badCount: 0, Rs: null, lastT: 0, R: null, absolute: false, compassOffset: null, compassAccuracy: null, lastCompass: null };
+const O = { speed: 0, badCount: 0, Rs: null, lastT: 0, R: null, absolute: false, compassOffset: null, compassAccuracy: null, lastCompass: null };
 
 function deviceToEarth(alpha, beta, gamma) {
   const a = alpha * A.DEG, b = beta * A.DEG, g = gamma * A.DEG;
@@ -209,6 +209,7 @@ function smoothRotation(raw, t) {
   if (!O.Rs) { O.Rs = raw.map((r) => r.slice()); return raw; }
   const dot = A.dot(O.Rs[2], raw[2]);
   const ang = Math.acos(Math.max(-1, Math.min(1, dot))) / A.DEG;
+  O.speed = O.speed * 0.8 + 0.2 * (ang / dt);        // deg/s, for fading art while the phone moves
   const tau = ang > 12 ? 0.05 : ang > 3 ? 0.15 : 0.35; // seconds: hold still when the jitter is small
   const k = 1 - Math.exp(-dt / tau);
   const m = O.Rs.map((r, i) => r.map((v, j) => v + (raw[i][j] - v) * k));
@@ -217,6 +218,8 @@ function smoothRotation(raw, t) {
   O.Rs = [x, A.cross(z, x), z];
   return O.Rs;
 }
+
+const camShown = () => S.cameraOn && S.camLevel > 0;
 
 function viewDirection(R) { return [-R[2][0], -R[2][1], -R[2][2]]; }
 
@@ -348,15 +351,15 @@ function draw(time) {
   const P = makeProjector(smoothRotation(currentRotation(), time || performance.now()), focal());
   const zoom = Math.max(1, 60 / P.vfov);
 
-  if (S.cameraOn) { ctx.fillStyle = 'rgba(2,3,10,0.32)'; ctx.fillRect(0, 0, W, Hh); }
+  if (camShown()) { ctx.fillStyle = 'rgba(2,3,10,0.32)'; ctx.fillRect(0, 0, W, Hh); }
   else drawSkyBackground(P);
-  if (S.milkyWay && !S.cameraOn) drawMilkyWay(P);
+  if (S.milkyWay && !camShown()) drawMilkyWay(P);
   if (S.art) drawArt(P);
   if (S.lines) drawConLines(P);
   drawStars(P, zoom);
   if (S.dsos) drawDSOs(P, zoom);
   if (S.horizon) drawGround(P);
-  if (S.horizon && S.mountains && !S.cameraOn) drawMountains(P);
+  if (S.horizon && S.mountains && !camShown()) drawMountains(P);
   if (S.conNames) drawConNames(P);
   if (S.horizon) drawHorizon(P);
   drawBodies(P, zoom);
@@ -410,8 +413,11 @@ function drawArt(P) {
     const [b, d, f] = solve(ys[0], ys[1], ys[2]);
     const up = (loc[0][2] + loc[1][2] + loc[2][2]) / 3;
     const on = art.con === hl;
-    const base = 0.45 * S.artLevel * (S.cameraOn ? 1.25 : 1);
-    let alpha = on ? Math.min(0.85, base * 2.2 + 0.12) : base;
+    if (!(S.artLevel > 0)) return;
+    const base = 0.35 * S.artLevel;
+    let alpha = on ? Math.min(0.7, base * 2 + 0.1) : base;
+    if (S.mode === 'sensor') alpha *= Math.max(0.2, 1 - O.speed / 80); // fade while the phone is moving
+    if (!(alpha > 0.005)) return;
     if (up < 0) alpha *= 0.35;
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -534,10 +540,10 @@ function drawGround(P) {
   const down = [-up[0] / l, up[1] / l];
   const s0 = up[2] * P.f / l;
   const hx = P.cx - down[0] * s0, hy = P.cy - down[1] * s0;
-  let fill = S.cameraOn ? 'rgba(4,5,12,0.35)' : 'rgba(4,5,12,0.9)';
+  let fill = camShown() ? 'rgba(4,5,12,0.35)' : 'rgba(4,5,12,0.9)';
   if (Number.isFinite(hx + hy)) {
     const g = ctx.createLinearGradient(hx, hy, hx + down[0] * 220, hy + down[1] * 220);
-    if (S.cameraOn) { g.addColorStop(0, 'rgba(10,8,20,0.15)'); g.addColorStop(1, 'rgba(4,5,12,0.55)'); }
+    if (camShown()) { g.addColorStop(0, 'rgba(10,8,20,0.15)'); g.addColorStop(1, 'rgba(4,5,12,0.55)'); }
     else { g.addColorStop(0, 'rgba(22,15,34,0.96)'); g.addColorStop(0.3, 'rgba(9,7,17,0.98)'); g.addColorStop(1, 'rgba(4,3,9,1)'); }
     fill = g;
   }
@@ -593,7 +599,7 @@ function drawConLines(P) {
     }
   });
   ctx.lineCap = 'round';
-  ctx.strokeStyle = S.cameraOn ? 'rgba(160,226,220,0.45)' : 'rgba(143,216,210,0.30)'; ctx.lineWidth = 0.9; ctx.stroke(normal);
+  ctx.strokeStyle = camShown() ? 'rgba(160,226,220,0.45)' : 'rgba(143,216,210,0.30)'; ctx.lineWidth = 0.9; ctx.stroke(normal);
   ctx.strokeStyle = 'rgba(255,196,119,0.22)'; ctx.lineWidth = 5; ctx.stroke(lit);
   ctx.strokeStyle = 'rgba(255,206,140,0.95)'; ctx.lineWidth = 1.4; ctx.stroke(lit);
 }
@@ -799,7 +805,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!drag || !drag.pts.has(e.pointerId)) return;
   drag.pts.set(e.pointerId, [e.clientX, e.clientY]);
   if (pinch && drag.pts.size === 2) {
-    if (S.cameraOn) return;
+    if (camShown()) return;
     const [a, b] = [...drag.pts.values()];
     S.manualFov = Math.max(12, Math.min(110, pinch.fov * pinch.d / Math.max(10, Math.hypot(a[0] - b[0], a[1] - b[1]))));
     moved = true;
@@ -1007,6 +1013,7 @@ $('optCamera').addEventListener('change', async (e) => {
   if (S.camera && S.mode === 'sensor') await startCamera(); else stopCamera();
   refreshHud();
 });
+$('optCamLevel').addEventListener('input', (e) => { S.camLevel = +e.target.value / 100; syncSettings(); save(); });
 $('optArtLevel').addEventListener('input', (e) => { S.artLevel = +e.target.value / 100; syncSettings(); save(); });
 $('optMag').addEventListener('input', (e) => { S.limitMag = +e.target.value; syncSettings(); });
 $('optFov').addEventListener('input', (e) => { S.cameraFov = +e.target.value; syncSettings(); save(); });
@@ -1024,6 +1031,9 @@ $('optManual').addEventListener('click', async () => {
 function syncSettings() {
   $('magText').textContent = `${fmt(S.limitMag, 1)}등급까지`;
   $('fovText').textContent = `${S.cameraFov}°`;
+  $('camText').textContent = `${Math.round(S.camLevel * 100)}%`;
+  $('optCamLevel').value = Math.round(S.camLevel * 100);
+  video.style.opacity = String(S.camLevel);
   $('artText').textContent = `${Math.round(S.artLevel * 100)}%`;
   $('optArtLevel').value = Math.round(S.artLevel * 100);
   $('optTime').value = Math.max(-24, Math.min(24, S.timeOffsetH));
@@ -1052,8 +1062,8 @@ function refreshHud() {
 }
 setInterval(refreshHud, 5000);
 
-function save() { try { localStorage.setItem('starweave.fov', String(S.cameraFov)); localStorage.setItem('starweave.art', String(S.artLevel)); } catch {} }
-function load() { try { const f = +localStorage.getItem('starweave.fov'); if (f >= 40 && f <= 85) S.cameraFov = f; const a = localStorage.getItem('starweave.art'); if (a !== null && +a >= 0 && +a <= 1) S.artLevel = +a; } catch {} }
+function save() { try { localStorage.setItem('starweave.fov', String(S.cameraFov)); localStorage.setItem('starweave.art2', String(S.artLevel)); localStorage.setItem('starweave.cam', String(S.camLevel)); } catch {} }
+function load() { try { const f = +localStorage.getItem('starweave.fov'); if (f >= 40 && f <= 85) S.cameraFov = f; const c = localStorage.getItem('starweave.cam'); if (c !== null && +c >= 0 && +c <= 1) S.camLevel = +c; const a = localStorage.getItem('starweave.art2'); if (a !== null && +a >= 0 && +a <= 1) S.artLevel = +a; } catch {} }
 
 // ---------------------------------------------------------------- start
 async function begin(ar) {

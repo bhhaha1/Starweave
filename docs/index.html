@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/Pretendard-subset.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <video id="camera" playsinline muted autoplay></video>
@@ -110,8 +110,11 @@
   </div>
   <div class="section-title">조절</div>
   <div class="group">
+    <div class="slider"><div class="label-row"><span>카메라 화면 밝기</span><span id="camText"></span></div>
+      <input type="range" id="optCamLevel" min="0" max="100" step="5" value="100">
+      <div class="hint">0%면 바깥 풍경 없이 별과 별자리만 보여요</div></div>
     <div class="slider"><div class="label-row"><span>별자리 그림 진하기</span><span id="artText"></span></div>
-      <input type="range" id="optArtLevel" min="0" max="100" step="5" value="25">
+      <input type="range" id="optArtLevel" min="0" max="100" step="5" value="20">
       <div class="hint">그림이 너무 잘 보이면 줄이세요 (0%면 안 보임)</div></div>
     <div class="slider"><div class="label-row"><span>가장 어두운 별</span><span id="magText"></span></div>
       <input type="range" id="optMag" min="2" max="6.5" step="0.5" value="5.5">
@@ -126,6 +129,6 @@
   <p class="fine">별 ESA Hipparcos 목록(1997) · 별 이름과 별자리 선 d3-celestial © Olaf Frohn (BSD-3) · 행성 JPL Standish 근사 궤도요소 · 달 천문연감 저정밀 식 · 별자리 그림 Stellarium, Johan Meuris (Free Art License 1.3) · 메시에 천체 d3-celestial · 유성우 IMO 달력 형식 대표값 · 글꼴 Pretendard (SIL OFL)</p>
 </section>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
